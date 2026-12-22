@@ -105,6 +105,8 @@ The **heartbeat TTL watcher** (`main.heartbeat_ttl_watcher`, runs every 30 s whe
 - Key absent + statut == Panne → if 5 min since last alert refresh, ré-arme without re-marking unread (avoid badge spam).
 - Key present + statut == Panne → auto-recovery: flips to Disponible, calls `auto_resolve_alerts_for_object(source="IoT")`.
 
+**IoT webhooks.** `POST /iot/heartbeat` and `POST /iot/status` require `X-Device-Token` matching `IOT_DEVICE_TOKEN` (`security/device_auth.verify_device_token`, a route dependency that runs before any DB lookup; fails closed when unset). MAC and IP addresses are admin-only in API responses: non-admin search, recommendations and `/objets/{id}` go through `security/redaction.public_objet` / `auth.is_admin`, and the public Thing Description uses `urn:dev:id:{id}`.
+
 `data/alert_service.py` is the single entry point for alert mutations. Every code path that flips an object to a degraded state must go through `raise_or_rearm_alert` to keep the `vu` flag, anti-doublon rules, and Pub/Sub side effects consistent.
 
 ### Power management (Wake-on-LAN)

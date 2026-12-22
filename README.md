@@ -117,7 +117,10 @@ npm run dev                      # http://localhost:5173
 ### 4. Admin account
 The built-in admin account is `admin@smartfind.com`. Its password is the `ADMIN_PASSWORD` value in `Backend/.env`; admin login is disabled while it is empty.
 
-### 5. Optional: Edge Nodes and device agents
+### 5. Optional: IoT devices
+IoT devices or gateways report heartbeats and status changes to `POST /iot/heartbeat` and `POST /iot/status`. Every call must carry the header `X-Device-Token: <IOT_DEVICE_TOKEN>` (value from `Backend/.env`); without it the backend answers `401`.
+
+### 6. Optional: Edge Nodes and device agents
 Both refuse to start without their token, which must match `Backend/.env`.
 ```bash
 # from the repository root, one process per simulated floor
