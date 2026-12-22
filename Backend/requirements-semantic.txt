@@ -1,0 +1,4 @@
+# Optional: semantic search layer (sentence-transformers pulls in PyTorch).
+# The backend runs without it; semantic re-ranking is skipped when it is missing.
+-r requirements.txt
+sentence-transformers

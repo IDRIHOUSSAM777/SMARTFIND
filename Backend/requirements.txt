@@ -1,6 +1,6 @@
 fastapi
 uvicorn[standard]
-sqlalchemy
+sqlalchemy>=2.0,<2.1
 pydantic
 python-multipart
 python-jose[cryptography]
@@ -9,9 +9,10 @@ bcrypt==3.2.0
 spacy
 rapidfuzz
 psycopg2-binary
-sentence-transformers
 redis
 slowapi
 sib-api-v3-sdk
 wakeonlan
 httpx
+openpyxl
+python-dotenv

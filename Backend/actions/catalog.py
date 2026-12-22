@@ -16,12 +16,23 @@ from typing import Optional, List
 INTERACTIVE_TYPES = {
     "imprimante",
     "projecteur",
-    "écran intelligent",
+    "écran",                  # type basique « Écran » → action Power ON
+    "ecran",
+    "écran intelligent",      # type avancé → Power ON + affichage texte/vidéo
     "ecran intelligent",
     "système de visioconférence",
     "systeme de visioconference",
     "visioconférence",
     "visioconference",
+    "caméra",                 # MJPEG live stream (Flask /video_feed)
+    "camera",
+    "caméra ip",
+    "camera ip",
+    "lampe",                  # Smart Lamp / Lampe intelligente (allumer/eteindre)
+    "lampe intelligente",
+    "smart lamp",
+    "smart light",
+    "ampoule",
 }
 
 
@@ -60,6 +71,7 @@ _ACTIONS: dict = {
         "returns": "none",
     },
 
+
     # ─── Scanner ───────────────────────────────────────────────────────────
     "scanner:scanner": {
         "key": "scanner",
@@ -68,7 +80,6 @@ _ACTIONS: dict = {
         "returns": "file",
     },
 
-    # ─── Projecteur ────────────────────────────────────────────────────────
     "projecteur:projeter_image": {
         "key": "projeter_image",
         "label_fr": "Projeter une image",
@@ -85,7 +96,26 @@ _ACTIONS: dict = {
         "returns": "none",
     },
 
+    # ─── Écran (basique) ───────────────────────────────────────────────────
+    # Action unique : allumer l'écran à distance via Wake-on-LAN.
+    # Le dispatcher gère cette action en spécial : pas d'agent local
+    # nécessaire, le Magic Packet est émis depuis le serveur central
+    # (ou bientôt depuis le Edge Node de la zone).
+    "écran:power_on": {
+        "key": "power_on",
+        "label_fr": "Allumer l'écran",
+        "input_kind": "none",
+        "returns": "none",
+    },
+
     # ─── Écran intelligent ─────────────────────────────────────────────────
+    # Hérite de Power ON + capacités d'affichage.
+    "écran intelligent:power_on": {
+        "key": "power_on",
+        "label_fr": "Allumer l'écran",
+        "input_kind": "none",
+        "returns": "none",
+    },
     "écran intelligent:afficher_contenu": {
         "key": "afficher_contenu",
         "label_fr": "Afficher un texte",
@@ -101,6 +131,17 @@ _ACTIONS: dict = {
         "returns": "none",
     },
 
+    # ─── Caméra ────────────────────────────────────────────────────────────
+    # Caméra IP côté flask : seul moyen prévu pour l'utilisateur = consulter
+    # le flux MJPEG en direct via /video_feed. Le heartbeat est passif (envoyé
+    # par la caméra elle-même au Edge Node), il n'est PAS exposé comme action.
+    "caméra:view_stream": {
+        "key": "view_stream",
+        "label_fr": "Voir le flux vidéo",
+        "input_kind": "none",
+        "returns": "session_url",
+    },
+
     # ─── Visioconférence ───────────────────────────────────────────────────
     "système de visioconférence:organiser_meeting": {
         "key": "organiser_meeting",
@@ -110,15 +151,39 @@ _ACTIONS: dict = {
         "optional": True,
         "returns": "session_url",
     },
+
+    # ─── Lampe intelligente (Smart Lamp) ───────────────────────────────────
+    # Simulée via Termux Android (termux-torch on/off). Deux actions sans
+    # payload : allumer/eteindre. Réponse synchrone du simulateur.
+    "lampe:allumer": {
+        "key": "allumer",
+        "label_fr": "Allumer la lampe",
+        "input_kind": "none",
+        "returns": "none",
+    },
+    "lampe:eteindre": {
+        "key": "eteindre",
+        "label_fr": "Éteindre la lampe",
+        "input_kind": "none",
+        "returns": "none",
+    },
 }
 
 
 # Alias pour tolérer les variantes sans accents / alternatifs saisis par l'admin
 _TYPE_ALIASES = {
+    "ecran": "écran",
     "ecran intelligent": "écran intelligent",
     "systeme de visioconference": "système de visioconférence",
     "visioconference": "système de visioconférence",
     "visioconférence": "système de visioconférence",
+    "camera": "caméra",
+    "camera ip": "caméra",
+    "caméra ip": "caméra",
+    "lampe intelligente": "lampe",
+    "smart lamp": "lampe",
+    "smart light": "lampe",
+    "ampoule": "lampe",
 }
 
 
@@ -166,6 +231,8 @@ def list_actions_for_object(type_objet: str, fonctionnalites: List[str]) -> List
 
     # 1. Actions natives du type
     for key, spec in _ACTIONS.items():
+        if spec["key"] == "scanner":
+            continue
         if key.split(":", 1)[0] != t:
             continue
         if spec["key"] in seen:
@@ -176,6 +243,8 @@ def list_actions_for_object(type_objet: str, fonctionnalites: List[str]) -> List
     # 2. Actions cross-type déclenchées par les fonctionnalités déclarées
     declared = {_canonical_action(f) for f in (fonctionnalites or [])}
     for key, spec in _ACTIONS.items():
+        if spec["key"] == "scanner":
+            continue
         if spec["key"] in seen:
             continue
         if spec["key"] in declared:
