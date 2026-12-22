@@ -2,15 +2,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 
-import os
+from config import require_env
 
-# ⚠️ Remplace par tes infos : user:password@localhost/nom_de_ta_base
-SQLALCHEMY_DATABASE_URL = os.getenv(
-    "DATABASE_URL", 
-    "postgresql://postgres:1234@127.0.0.1:5432/smartbuilding_db"
-)
+# Ex. postgresql://user:password@127.0.0.1:5432/smartbuilding_db (voir .env.example)
+SQLALCHEMY_DATABASE_URL = require_env("DATABASE_URL")
 
-engine = create_engine(SQLALCHEMY_DATABASE_URL)
+engine = create_engine(SQLALCHEMY_DATABASE_URL, echo=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

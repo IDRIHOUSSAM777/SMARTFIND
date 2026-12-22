@@ -32,7 +32,21 @@ const ChatbotWidget = () => {
 
   const token = localStorage.getItem('access_token');
   const hiddenRoutes = ['/login', '/signup', '/verify-email', '/forgot-password'];
-  const hidden = !token || hiddenRoutes.includes(location.pathname);
+
+  // Le chatbot est réservé à l'admin (cf. roadmap : assistant de résolution
+  // d'alertes côté admin). On lit la claim `sub` du JWT pour identifier le
+  // compte hardcodé `admin@smartfind.com`.
+  const isAdmin = (() => {
+    if (!token) return false;
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      return String(payload?.sub || '').toLowerCase() === 'admin@smartfind.com';
+    } catch (_e) {
+      return false;
+    }
+  })();
+
+  const hidden = !token || !isAdmin || hiddenRoutes.includes(location.pathname);
 
   useEffect(() => {
     try {

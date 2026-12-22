@@ -2,6 +2,9 @@ import { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useI18n } from '../i18n';
+import { FLOOR_LAYOUTS, RoomLabel } from '../components/FloorPlanMap';
+import { getUserPosition, setUserPosition } from '../services/userPositionStorage';
+import { useStatusContext } from '../contexts/StatusContext';
 
 // ========================================================
 //  PREMIUM CAD FLOOR PLAN — SmartFind Enterprise Map
@@ -11,8 +14,26 @@ const Carte = () => {
     const { t, translateData } = useI18n();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
+    // StatusContext fournit les statuts en temps réel via WebSocket.
+    // Sans ça, les pins de la carte resteraient figés sur la valeur
+    // récupérée au fetch initial — un objet qui passe Occupé/Panne ne
+    // changerait jamais de couleur sans reload.
+    const { statuses } = useStatusContext();
     const paramEtage = searchParams.get('etage');
     const paramObjet = searchParams.get('objet');
+
+    // Détecte l'admin via la claim `sub` du JWT pour conditionner l'affichage
+    // des objets en panne/signalés (cachés aux utilisateurs lambda).
+    const isAdmin = useMemo(() => {
+        const token = localStorage.getItem('access_token');
+        if (!token) return false;
+        try {
+            const payload = JSON.parse(atob(token.split('.')[1]));
+            return String(payload?.sub || '').toLowerCase() === 'admin@smartfind.com';
+        } catch {
+            return false;
+        }
+    }, []);
 
     const [etages, setEtages] = useState([]);
     const [salles, setSalles] = useState([]);
@@ -23,19 +44,17 @@ const Carte = () => {
     const [selectedRoom, setSelectedRoom] = useState(null);
     const [hoveredPin, setHoveredPin] = useState(null);
 
-    const [userLocation, setUserLocation] = useState(() => {
-        try {
-            const saved = localStorage.getItem('smartfind_user_pos');
-            return saved ? JSON.parse(saved) : null;
-        } catch { return null; }
-    });
+    const [userLocation, setUserLocation] = useState(() => getUserPosition());
     const [isSettingLocation, setIsSettingLocation] = useState(false);
     const [tempUserLocation, setTempUserLocation] = useState(null);
 
     const confirmUserLocation = () => {
         if (!tempUserLocation) return;
         setUserLocation(tempUserLocation);
-        localStorage.setItem('smartfind_user_pos', JSON.stringify(tempUserLocation));
+        // setUserPosition écrit la clé scopée par utilisateur (sub JWT),
+        // purge la clé legacy globale et dispatch `smartfind:position:set`
+        // pour la bannière d'onboarding du même onglet.
+        setUserPosition(tempUserLocation);
         setIsSettingLocation(false);
     };
 
@@ -74,7 +93,15 @@ const Carte = () => {
         setSelectedRoom(null);
         api.get(`/search?etage=${selectedEtage}`)
             .then((res) => {
-                const list = Array.isArray(res.data) ? res.data : [];
+                const raw = Array.isArray(res.data) ? res.data : [];
+                // Côté utilisateur : on n'affiche que Disponible / Occupé.
+                // L'admin voit tout (Panne, Signalé, etc.) pour pouvoir agir.
+                const list = isAdmin
+                    ? raw
+                    : raw.filter(o => {
+                        const s = String(o.statut || '').toLowerCase();
+                        return s.includes('disponible') || s.includes('occup');
+                    });
                 setObjets(list);
                 // Auto-sélectionne l'objet ciblé via ?objet=…
                 if (paramObjet) {
@@ -84,7 +111,7 @@ const Carte = () => {
             })
             .catch((err) => console.error("Error fetching map objects:", err))
             .finally(() => setLoading(false));
-    }, [selectedEtage, paramObjet]);
+    }, [selectedEtage, paramObjet, isAdmin]);
 
     // ── COMPUTED ────────────────────────────────────
     const sallesActuelles = useMemo(() => salles.filter(s => s.num_etage === selectedEtage), [salles, selectedEtage]);
@@ -98,36 +125,70 @@ const Carte = () => {
         return { mainRooms: main, corridorRooms: corridors };
     }, [sallesActuelles]);
 
+    // Applique le statut LIVE (WebSocket) sur les objets fetched. Sans ce
+    // merge, un objet passé en Occupé reste affiché Disponible (couleur verte)
+    // jusqu'au prochain reload — bug critique pour la démo temps réel.
+    const objetsLive = useMemo(
+        () => objets.map((obj) => {
+            const live = statuses[obj.id_objet] ?? statuses[String(obj.id_objet)];
+            return live && live !== obj.statut ? { ...obj, statut: live } : obj;
+        }),
+        [objets, statuses],
+    );
+
     const objectsByRoom = useMemo(() => {
         const map = {};
-        objets.forEach(obj => { if (!map[obj.id_salle]) map[obj.id_salle] = []; map[obj.id_salle].push(obj); });
+        objetsLive.forEach(obj => { if (!map[obj.id_salle]) map[obj.id_salle] = []; map[obj.id_salle].push(obj); });
         return map;
-    }, [objets]);
+    }, [objetsLive]);
 
-    // ── VISUAL LAYOUT ──────────────────────────────
-    // 6 room slots + corridor — positions in viewBox 0 0 140 85
-    const layoutSlots = [
-        { x: 5, y: 5, w: 40, h: 33, doorWall: 'right', doorPos: 0.7 },
-        { x: 49, y: 5, w: 30, h: 29, doorWall: 'bottom', doorPos: 0.5 },
-        { x: 83, y: 5, w: 30, h: 29, doorWall: 'left', doorPos: 0.7 },
-        { x: 5, y: 50, w: 26, h: 24, doorWall: 'top', doorPos: 0.5 },
-        { x: 35, y: 50, w: 30, h: 24, doorWall: 'top', doorPos: 0.5 },
-        { x: 83, y: 50, w: 30, h: 24, doorWall: 'left', doorPos: 0.5 },
-    ];
-    const corridorArea = { x: 45, y: 34, w: 34, h: 16 };
+    // Distribution des salles importée du module partagé
+    // (FloorPlanMap) — source unique de vérité utilisée aussi
+    // par les écrans Ajouter/Modifier Objet de l'admin.
+    const currentLayout = FLOOR_LAYOUTS[selectedEtage] ?? FLOOR_LAYOUTS[1];
+    const corridorArea = currentLayout.corridor;
+
+    // Slots ordonnés par x croissant pour reconstruire les murs verticaux.
+    const slotsTopRow = useMemo(
+        () => Object.values(currentLayout.slots).filter(s => s.y < corridorArea.y).sort((a, b) => a.x - b.x),
+        [currentLayout, corridorArea.y]
+    );
+    const slotsBotRow = useMemo(
+        () => Object.values(currentLayout.slots).filter(s => s.y >= corridorArea.y + corridorArea.h).sort((a, b) => a.x - b.x),
+        [currentLayout, corridorArea.y, corridorArea.h]
+    );
+
+    // Liste des x où dessiner un mur vertical (gauche de chaque pièce + bord droit).
+    const topWallXs = useMemo(() => {
+        if (slotsTopRow.length === 0) return [];
+        const xs = slotsTopRow.map(s => s.x);
+        const last = slotsTopRow[slotsTopRow.length - 1];
+        return [...xs, last.x + last.w];
+    }, [slotsTopRow]);
+    const botWallXs = useMemo(() => {
+        if (slotsBotRow.length === 0) return [];
+        const xs = slotsBotRow.map(s => s.x);
+        const last = slotsBotRow[slotsBotRow.length - 1];
+        return [...xs, last.x + last.w];
+    }, [slotsBotRow]);
 
     const roomsToRender = useMemo(() => {
-        return mainRooms.slice(0, 6).map((room, idx) => {
-            const slot = layoutSlots[idx];
-            return slot ? { ...room, ...slot } : null;
-        }).filter(Boolean);
-    }, [mainRooms]);
+        return mainRooms
+            .map((room) => {
+                const slot = currentLayout.slots[room.id_salle];
+                return slot ? { ...room, ...slot } : null;
+            })
+            .filter(Boolean);
+    }, [mainRooms, currentLayout]);
 
     const roomSlotMap = useMemo(() => {
         const map = {};
-        mainRooms.slice(0, 6).forEach((r, idx) => { if (layoutSlots[idx]) map[r.id_salle] = layoutSlots[idx]; });
+        mainRooms.forEach((r) => {
+            const slot = currentLayout.slots[r.id_salle];
+            if (slot) map[r.id_salle] = slot;
+        });
         return map;
-    }, [mainRooms]);
+    }, [mainRooms, currentLayout]);
 
     // ── HELPERS ────────────────────────────────────
     const handleEtageChange = (e) => setSelectedEtage(Number(e.target.value));
@@ -154,16 +215,26 @@ const Carte = () => {
     };
 
     const stats = useMemo(() => {
-        const total = objets.length;
-        const online = objets.filter(o => !isFaultStatus(o.statut)).length;
-        const faults = objets.filter(o => isFaultStatus(o.statut)).length;
+        const total = objetsLive.length;
+        const online = objetsLive.filter(o => !isFaultStatus(o.statut)).length;
+        const faults = objetsLive.filter(o => isFaultStatus(o.statut)).length;
         return { total, online, faults };
-    }, [objets]);
+    }, [objetsLive]);
 
     const selectedRoomObjects = useMemo(() => {
         if (!selectedRoom) return [];
         return objectsByRoom[selectedRoom.id_salle] || [];
     }, [selectedRoom, objectsByRoom]);
+
+    // Statut live de l'objet sélectionné (panneau de droite). Le state
+    // `selectedObjet` lui-même est figé au clic — sans ce computed, le
+    // badge "Occupé/Disponible" du sidebar ne se mettrait jamais à jour
+    // en temps réel pendant que l'utilisateur regarde la fiche.
+    const selectedObjetLiveStatut = useMemo(() => {
+        if (!selectedObjet) return null;
+        const live = statuses[selectedObjet.id_objet] ?? statuses[String(selectedObjet.id_objet)];
+        return live || selectedObjet.statut;
+    }, [selectedObjet, statuses]);
 
     // ── DOOR ARC GENERATOR (CAD-precise) ───────────
     const renderDoor = (room) => {
@@ -216,7 +287,12 @@ const Carte = () => {
             <g key={point.id_objet}
                 className={`cad-pin ${fault ? 'cad-pin-fault' : ''} ${hovered ? 'cad-pin-hover' : ''}`}
                 style={{ cursor: 'pointer' }}
-                onClick={(e) => { e.stopPropagation(); setSelectedObjet(point); setSelectedRoom(null); }}
+                onClick={(e) => { 
+                    e.stopPropagation(); 
+                    setSelectedObjet(point); 
+                    const associatedRoom = roomsToRender.find(r => r.id_salle === point.id_salle);
+                    if (associatedRoom) setSelectedRoom(associatedRoom);
+                }}
                 onMouseEnter={() => setHoveredPin(point.id_objet)}
                 onMouseLeave={() => setHoveredPin(null)}>
 
@@ -289,7 +365,7 @@ const Carte = () => {
     // ========================================
     const renderFloorPlan = () => (
         <svg className={`cad-floor-svg ${isSettingLocation ? 'setting-location' : ''}`} width="100%" height="100%"
-            viewBox="0 0 140 85" preserveAspectRatio="xMidYMid meet"
+            viewBox="0 0 140 90" preserveAspectRatio="xMidYMid meet"
             onClick={handleSVGClick}
             style={{ cursor: isSettingLocation ? 'crosshair' : 'default' }}>
             <defs>
@@ -308,79 +384,65 @@ const Carte = () => {
             </defs>
 
             {/* ── BACKGROUND ── */}
-            <rect width="140" height="85" fill="#f8f9fb" />
-            <rect width="140" height="85" fill="url(#dot-grid)" />
+            <rect width="140" height="90" fill="#f8f9fb" />
+            <rect width="140" height="90" fill="url(#dot-grid)" />
 
             {/* ── BUILDING SHELL (double line) ── */}
-            <rect x="3" y="3" width="114" height="76" rx="0.8"
-                fill="none" stroke="#334155" strokeWidth="1.6" />
-            <rect x="4" y="4" width="112" height="74" rx="0.4"
-                fill="none" stroke="#334155" strokeWidth="0.3" opacity="0.25" />
+            <rect x="3" y="3" width="109" height="76" rx="0.8"
+                fill="none" stroke="#334155" strokeWidth="0.8" />
+            <rect x="4" y="4" width="107" height="74" rx="0.4"
+                fill="none" stroke="#334155" strokeWidth="0.15" opacity="0.25" />
 
             {/* ── ROOMS (from DB) ── */}
             {roomsToRender.map((room) => (
                 <g key={room.id_salle} style={{ cursor: 'pointer' }}
                     onClick={() => { setSelectedRoom(room); setSelectedObjet(null); }}>
 
-                    {/* Room fill — very subtle tint */}
+                    {/* Room fill & Highlight effect */}
                     <rect x={room.x} y={room.y} width={room.w} height={room.h}
-                        fill="rgba(100, 130, 180, 0.025)"
-                        stroke="#334155" strokeWidth="0.8" />
+                        fill={selectedRoom?.id_salle === room.id_salle ? "rgba(37, 99, 235, 0.15)" : "rgba(100, 130, 180, 0.025)"}
+                        stroke={selectedRoom?.id_salle === room.id_salle ? "#2563eb" : "none"}
+                        strokeWidth="0.8"
+                        style={{ transition: 'all 0.2s ease-in-out' }}
+                    />
 
                     {/* CAD door */}
                     {renderDoor(room)}
 
-                    {/* Room name (centered, CAD-style) */}
-                    <text x={room.x + room.w / 2} y={room.y + room.h / 2 + 0.5}
-                        textAnchor="middle" dominantBaseline="middle"
-                        fill="#334155" fontSize="2.2"
-                        fontFamily="'Inter', 'Roboto', sans-serif" fontWeight="600"
-                        letterSpacing="0.3"
-                        style={{ pointerEvents: 'none', userSelect: 'none' }}>
-                        {room.nom_salle}
-                    </text>
+                    {/* Nom de salle — auto-coupé en 2 lignes si trop long */}
+                    <RoomLabel room={room} />
 
-                    {/* Object count badge */}
-                    {(objectsByRoom[room.id_salle] || []).length > 0 && (
-                        <g>
-                            <rect x={room.x + room.w - 5} y={room.y + 1.5} width="4" height="2.5"
-                                rx="1.2" fill="#334155" opacity="0.7" />
-                            <text x={room.x + room.w - 3} y={room.y + 3}
-                                textAnchor="middle" dominantBaseline="middle"
-                                fill="white" fontSize="1.3" fontWeight="700"
-                                fontFamily="'Inter', sans-serif"
-                                style={{ pointerEvents: 'none' }}>
-                                {(objectsByRoom[room.id_salle] || []).length}
-                            </text>
-                        </g>
-                    )}
                 </g>
             ))}
 
             {/* ── CORRIDOR ── */}
             <rect x={corridorArea.x} y={corridorArea.y}
                 width={corridorArea.w} height={corridorArea.h}
-                fill="rgba(100, 130, 180, 0.035)" stroke="#334155" strokeWidth="0.5" />
+                fill={corridorRooms.length > 0 && selectedRoom?.id_salle === corridorRooms[0].id_salle ? "rgba(37, 99, 235, 0.15)" : "rgba(100, 130, 180, 0.035)"} 
+                stroke={corridorRooms.length > 0 && selectedRoom?.id_salle === corridorRooms[0].id_salle ? "#2563eb" : "#334155"} 
+                strokeWidth={corridorRooms.length > 0 && selectedRoom?.id_salle === corridorRooms[0].id_salle ? "0.8" : "0.5"}
+                onClick={() => { if (corridorRooms.length > 0) { setSelectedRoom(corridorRooms[0]); setSelectedObjet(null); } }}
+                style={{ cursor: 'pointer', transition: 'all 0.2s ease-in-out' }}
+            />
             <text x={corridorArea.x + corridorArea.w / 2} y={corridorArea.y + corridorArea.h / 2 + 0.5}
                 textAnchor="middle" dominantBaseline="middle"
-                fill="#64748b" fontSize="1.8" fontFamily="'Inter', sans-serif" fontWeight="500"
+                fill={corridorRooms.length > 0 && selectedRoom?.id_salle === corridorRooms[0].id_salle ? "#1e40af" : "#64748b"}
+                fontSize="1.8" fontFamily="'Inter', sans-serif" fontWeight={corridorRooms.length > 0 && selectedRoom?.id_salle === corridorRooms[0].id_salle ? "700" : "500"}
                 letterSpacing="1"
-                style={{ pointerEvents: 'none', userSelect: 'none' }}>
+                style={{ pointerEvents: 'none', userSelect: 'none', transition: 'all 0.2s ease' }}>
                 {corridorRooms.length > 0 ? corridorRooms[0].nom_salle : 'Couloir'}
             </text>
 
-            {/* ── INTERNAL WALLS (crisp CAD lines) ── */}
-            {/* Top-row vertical separators */}
-            <line x1="49" y1="5" x2="49" y2="34" stroke="#334155" strokeWidth="0.8" />
-            <line x1="83" y1="5" x2="83" y2="34" stroke="#334155" strokeWidth="0.8" />
-            {/* Horizontal between top rooms & corridor */}
-            <line x1="5" y1="38" x2="45" y2="38" stroke="#334155" strokeWidth="0.8" />
-            <line x1="79" y1="34" x2="117" y2="34" stroke="#334155" strokeWidth="0.8" />
-            {/* Bottom-row separators */}
-            <line x1="5" y1="50" x2="35" y2="50" stroke="#334155" strokeWidth="0.8" />
-            <line x1="35" y1="50" x2="35" y2="74" stroke="#334155" strokeWidth="0.8" />
-            <line x1="65" y1="50" x2="83" y2="50" stroke="#334155" strokeWidth="0.8" />
-            <line x1="83" y1="50" x2="83" y2="74" stroke="#334155" strokeWidth="0.8" />
+
+            {/* ── INTERNAL WALLS (Vertical Separators, dérivés des slots de l'étage) ── */}
+            {topWallXs.map(x => <line key={`v-top-${x}`} x1={x} y1="5" x2={x} y2="34" stroke="#334155" strokeWidth="0.4" />)}
+            {botWallXs.map(x => <line key={`v-bot-${x}`} x1={x} y1="48" x2={x} y2="77" stroke="#334155" strokeWidth="0.4" />)}
+
+            {/* Horizontal walls */}
+            <line x1="5" y1="5" x2="109" y2="5" stroke="#334155" strokeWidth="0.4" />
+            <line x1="5" y1="34" x2="109" y2="34" stroke="#334155" strokeWidth="0.4" />
+            <line x1="5" y1="48" x2="109" y2="48" stroke="#334155" strokeWidth="0.4" />
+            <line x1="5" y1="77" x2="109" y2="77" stroke="#334155" strokeWidth="0.4" />
 
             {/* ── IOT PINS (from DB) ── */}
             {!isSettingLocation && objets.map((point) => {
@@ -430,17 +492,19 @@ const Carte = () => {
             })()}
 
             {/* ── LEGEND ── */}
-            <g transform="translate(5, 80)">
-                <circle cx="1.5" cy="0" r="0.7" fill="#27ae60" />
-                <text x="3.5" y="0.4" fontSize="1.35" fill="#475569" fontFamily="'Inter',sans-serif" fontWeight="500">Disponible</text>
-                <circle cx="18" cy="0" r="0.7" fill="#f39c12" />
-                <text x="20" y="0.4" fontSize="1.35" fill="#475569" fontFamily="'Inter',sans-serif" fontWeight="500">Occupé</text>
-                <circle cx="32" cy="0" r="0.7" fill="#e74c3c" />
-                <text x="34" y="0.4" fontSize="1.35" fill="#475569" fontFamily="'Inter',sans-serif" fontWeight="500">Panne / Erreur</text>
-                <text x="110" y="0.4" fontSize="1.2" fill="#94a3b8" textAnchor="end"
-                    fontFamily="'Inter',sans-serif" fontWeight="500">
-                    {stats.online}/{stats.total} Online  ·  {stats.faults} Faults
-                </text>
+            <g transform="translate(5, 84)">
+                <circle cx="1.5" cy="0" r="0.8" fill="#27ae60" />
+                <text x="3.5" y="0.5" fontSize="1.6" fill="#1e293b" fontFamily="'Inter',sans-serif" fontWeight="600">Disponible</text>
+                <circle cx="20" cy="0" r="0.8" fill="#f39c12" />
+                <text x="22" y="0.5" fontSize="1.6" fill="#1e293b" fontFamily="'Inter',sans-serif" fontWeight="600">Occupé</text>
+                {/* Panne/Erreur : visible uniquement par l'admin
+                    (cohérent avec le filtrage des pins côté utilisateur). */}
+                {isAdmin && (
+                    <>
+                        <circle cx="36" cy="0" r="0.8" fill="#e74c3c" />
+                        <text x="38" y="0.5" fontSize="1.6" fill="#1e293b" fontFamily="'Inter',sans-serif" fontWeight="600">Panne / Erreur</text>
+                    </>
+                )}
             </g>
         </svg>
     );
@@ -456,28 +520,62 @@ const Carte = () => {
                     <p className="carte-subtitle">{t('map.subtitle')}</p>
                 </header>
 
-                <div className="carte-controls">
-                    <label htmlFor="floor-select"><strong>{t('map.selectFloor')}</strong></label>
-                    <select id="floor-select" className="input-field" value={selectedEtage || ''} onChange={handleEtageChange} disabled={isSettingLocation}>
-                        {etages.map((et) => (
-                            <option key={et} value={et}>{t('map.floor')} {et}</option>
-                        ))}
-                    </select>
+                <div className="carte-controls" style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <label htmlFor="floor-select" style={{ fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                            {t('map.selectFloor')}
+                        </label>
+                        <select id="floor-select" className="input-field" 
+                            style={{ minWidth: '140px', borderRadius: '10px', border: '1px solid var(--border-light)', padding: '8px 12px' }}
+                            value={selectedEtage || ''} onChange={handleEtageChange} disabled={isSettingLocation}>
+                            {etages.map((et) => (
+                                <option key={et} value={et}>{t('map.floor')} {et}</option>
+                            ))}
+                        </select>
+                    </div>
 
-                    <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                         {!isSettingLocation ? (
-                            <button className="btn btn-primary" onClick={() => setIsSettingLocation(true)}>
-                                <i className="fa-solid fa-location-crosshairs" style={{ marginRight: '6px' }} />
+                            <button 
+                                className="btn-location-pro" 
+                                onClick={() => setIsSettingLocation(true)}
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    padding: '10px 20px',
+                                    background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                                    color: '#ffffff',
+                                    border: 'none',
+                                    borderRadius: '12px',
+                                    fontWeight: '600',
+                                    cursor: 'pointer',
+                                    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
+                                    transition: 'all 0.2s ease',
+                                    fontSize: '14px'
+                                }}
+                            >
+                                <i className="fa-solid fa-location-crosshairs" style={{ marginRight: '8px', fontSize: '16px' }} />
                                 {userLocation ? 'Modifier ma position' : 'Définir ma position'}
                             </button>
                         ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--surface-50)', padding: '4px 12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                                <span style={{ color: 'var(--primary)', fontWeight: 600, fontSize: '14px' }}>
-                                    <i className="fa-solid fa-mouse-pointer" style={{ marginRight: '6px' }} />
-                                    Cliquez sur le plan pour définir votre emplacement
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(37, 99, 235, 0.08)', padding: '6px 16px', borderRadius: '12px', border: '1px dashed #2563eb' }}>
+                                <span style={{ color: '#2563eb', fontWeight: 600, fontSize: '14px' }}>
+                                    <i className="fa-solid fa-mouse-pointer" style={{ marginRight: '8px' }} />
+                                    Cliquez sur le plan
                                 </span>
-                                <button className="btn" onClick={() => { setIsSettingLocation(false); setTempUserLocation(null); }}>Annuler</button>
-                                <button className="btn btn-primary" disabled={!tempUserLocation} onClick={confirmUserLocation}>Confirmer</button>
+                                <button className="btn-text" style={{ padding: '6px 12px', border: 'none', background: 'none', cursor: 'pointer', fontWeight: 600, color: '#64748b' }} onClick={() => { setIsSettingLocation(false); setTempUserLocation(null); }}>Annuler</button>
+                                <button className="btn-confirm-pro" disabled={!tempUserLocation} 
+                                    style={{ 
+                                        padding: '6px 16px', 
+                                        background: '#2563eb', 
+                                        color: 'white', 
+                                        border: 'none', 
+                                        borderRadius: '8px', 
+                                        fontWeight: 600,
+                                        opacity: !tempUserLocation ? 0.5 : 1,
+                                        cursor: !tempUserLocation ? 'not-allowed' : 'pointer'
+                                    }}
+                                    onClick={confirmUserLocation}>Confirmer</button>
                             </div>
                         )}
                     </div>
@@ -499,16 +597,16 @@ const Carte = () => {
                     <div className={`carte-sidebar cad-sidebar-glass ${(selectedObjet || selectedRoom) ? 'open' : ''}`}>
                         {selectedObjet ? (
                             <div className="carte-sidebar-content">
-                                <div className="carte-sidebar-cover" style={{ backgroundColor: getStatusColor(selectedObjet.statut) + '10' }}>
+                                <div className="carte-sidebar-cover" style={{ backgroundColor: getStatusColor(selectedObjetLiveStatut) + '10' }}>
                                     <div className="cad-sidebar-header">
                                         <div className="cad-header-top">
                                             <h3>{selectedObjet.nom_model}</h3>
                                             <span className="cad-status-pill" style={{
-                                                background: getStatusColor(selectedObjet.statut) + '18',
-                                                color: getStatusColor(selectedObjet.statut),
-                                                borderColor: getStatusColor(selectedObjet.statut) + '40'
+                                                background: getStatusColor(selectedObjetLiveStatut) + '18',
+                                                color: getStatusColor(selectedObjetLiveStatut),
+                                                borderColor: getStatusColor(selectedObjetLiveStatut) + '40'
                                             }}>
-                                                {translateData('status', selectedObjet.statut)}
+                                                {translateData('status', selectedObjetLiveStatut)}
                                             </span>
                                         </div>
                                     </div>
@@ -540,7 +638,7 @@ const Carte = () => {
                                             <div className="cad-detail-icon"><i className="fa-solid fa-circle-info" /></div>
                                             <div className="cad-detail-info">
                                                 <span className="carte-detail-label">État</span>
-                                                <span className="carte-detail-value" style={{ color: getStatusColor(selectedObjet.statut), fontWeight: 700 }}>{selectedObjet.statut}</span>
+                                                <span className="carte-detail-value" style={{ color: getStatusColor(selectedObjetLiveStatut), fontWeight: 700 }}>{selectedObjetLiveStatut}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -577,16 +675,6 @@ const Carte = () => {
                                     )}
                                 </div>
                                 <div className="carte-sidebar-footer">
-                                    {getRoomStatus(selectedRoom.id_salle).label === 'OCCUPÉ' && (
-                                        <>
-                                            <button className="btn btn-primary" onClick={() => { }}>
-                                                <i className="fa-solid fa-power-off" style={{ marginRight: 6 }} />Allumer Datashow
-                                            </button>
-                                            <button className="btn btn-warning-outline" onClick={() => { }}>
-                                                <i className="fa-solid fa-door-open" style={{ marginRight: 6 }} />Terminer Réunion
-                                            </button>
-                                        </>
-                                    )}
                                     <button className="btn btn-secondary" onClick={() => setSelectedRoom(null)}>Fermer</button>
                                 </div>
                             </div>

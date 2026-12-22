@@ -19,16 +19,17 @@ Protocole (cf. Backend/actions/dispatcher.py) :
     Réponse : {"sync": bool, "result_url": Optional[str], "error": Optional[str]}
 
 Lancement :
-    DEVICE_AGENT_TOKEN=smartfind-agent-dev-token python agent.py
+    DEVICE_AGENT_TOKEN=<same value as the backend> python agent.py
 
 Variables d'environnement :
     AGENT_PORT               (défaut : 9000)
-    DEVICE_AGENT_TOKEN       (défaut : smartfind-agent-dev-token)
+    DEVICE_AGENT_TOKEN       (obligatoire, même valeur que le backend)
     CUPS_PRINTER_NAME        (optionnel : nom d'imprimante CUPS à utiliser)
     SIMULATE                 (1 par défaut — si 0, tente des commandes système réelles)
 """
 from __future__ import annotations
 
+import hmac
 import os
 import subprocess
 import tempfile
@@ -43,7 +44,9 @@ from pydantic import BaseModel
 
 
 AGENT_PORT = int(os.getenv("AGENT_PORT", "9000"))
-AGENT_TOKEN = os.getenv("DEVICE_AGENT_TOKEN", "smartfind-agent-dev-token")
+AGENT_TOKEN = (os.getenv("DEVICE_AGENT_TOKEN") or "").strip()
+if not AGENT_TOKEN:
+    raise SystemExit("DEVICE_AGENT_TOKEN must be set (same value as the backend).")
 CUPS_PRINTER = os.getenv("CUPS_PRINTER_NAME")
 SIMULATE = os.getenv("SIMULATE", "1") == "1"
 
@@ -161,7 +164,7 @@ def execute(
     req: ExecuteRequest,
     x_agent_token: Optional[str] = Header(None, alias="X-Agent-Token"),
 ):
-    if x_agent_token != AGENT_TOKEN:
+    if not x_agent_token or not hmac.compare_digest(x_agent_token.encode("utf-8"), AGENT_TOKEN.encode("utf-8")):
         raise HTTPException(401, "Token agent invalide")
 
     # Visio est géré côté backend, l'agent n'est jamais appelé pour cela

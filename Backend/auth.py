@@ -8,8 +8,10 @@ from sqlalchemy.orm import Session
 from data.database import get_db
 from data import models
 
-# Configuration (A mettre dans un fichier .env en production)
-SECRET_KEY = "ta_cle_secrete_super_longue_et_aleatoire"
+from config import require_env
+
+# Clé de signature JWT : obligatoire, lue depuis l'environnement (.env)
+SECRET_KEY = require_env("JWT_SECRET_KEY")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
@@ -44,8 +46,17 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise credentials_exception
         
     if email == "admin@smartfind.com":
-        # On utilise un objet fictif pour l'admin (id=0), il n'existe pas en BDD
-        return models.Utilisateur(id_utilisateur=0, email="admin@smartfind.com", nom="System", prenom="Admin")
+        # On utilise un objet fictif complet pour l'admin (id=0), il n'existe pas en BDD
+        return models.Utilisateur(
+            id_utilisateur=0, 
+            email="admin@smartfind.com", 
+            nom="System", 
+            prenom="Admin",
+            status="active",
+            est_verifie=True,
+            created_by_admin=True
+        )
+
         
     user = db.query(models.Utilisateur).filter(models.Utilisateur.email == email).first()
     if user is None:
@@ -78,7 +89,16 @@ async def get_current_user_optional(
         return None
         
     if email == "admin@smartfind.com":
-        return models.Utilisateur(id_utilisateur=0, email="admin@smartfind.com", nom="System", prenom="Admin")
+        return models.Utilisateur(
+            id_utilisateur=0, 
+            email="admin@smartfind.com", 
+            nom="System", 
+            prenom="Admin",
+            status="active",
+            est_verifie=True,
+            created_by_admin=True
+        )
+
         
     user = db.query(models.Utilisateur).filter(models.Utilisateur.email == email).first()
     return user

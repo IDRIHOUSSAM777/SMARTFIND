@@ -8,8 +8,10 @@ Endpoints :
   POST /objets/agent/callback     → callback de l'agent local (asynchrone)
 """
 from __future__ import annotations
+import hmac
 
 import os
+import re
 import uuid
 from datetime import datetime
 from typing import Optional, List
@@ -23,6 +25,8 @@ import auth
 from data import models, schemas
 from data.database import get_db
 from data.rate_limit import limiter
+from data.redis_client import clear_search_cache, publish_status_change
+from data.usage_service import record_usage_event
 from actions.catalog import (
     is_interactive_type,
     get_action_spec,
@@ -45,7 +49,13 @@ def _save_upload(file: UploadFile, task_id_hint: str) -> str:
     le chemin relatif (servi via /uploads/…)."""
     folder = os.path.join(UPLOADS_DIR, TASKS_SUBDIR, task_id_hint)
     os.makedirs(folder, exist_ok=True)
-    safe_name = os.path.basename(file.filename or "payload.bin").replace("..", "_")
+    raw = os.path.basename(file.filename or "payload.bin").replace("..", "_")
+    # Slug ASCII-safe : sinon urllib côté agent rejette espaces/accents/UTF-8
+    # dans le payload_url ("URL can't contain control characters").
+    name, ext = os.path.splitext(raw)
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_") or "payload"
+    ext = re.sub(r"[^A-Za-z0-9.]+", "", ext)[:8]
+    safe_name = f"{name}{ext}"
     dest = os.path.join(folder, safe_name)
     with open(dest, "wb") as f:
         content = file.file.read()
@@ -157,12 +167,49 @@ def invoke_action(
         task.payload_path = _save_upload(file, str(task.id_task))
         db.commit()
 
-    # Auto-wake WoL si applicable
-    wake_info = auto_wake_if_needed(objet, db)
+    # Auto-wake WoL si applicable.
+    # EXCEPTION : pour l'action « power_on » dédiée, on délègue au dispatcher
+    # qui gère le wake + le ping de confirmation. Sinon le router-side wake
+    # passe l'objet à power_state="on" en amont, ce qui ferait croire au
+    # dispatcher que l'écran est déjà allumé → ping de vérif sauté → faux
+    # « success » même si la cible n'a jamais répondu.
+    if spec.get("key") == "power_on":
+        wake_info = None
+    else:
+        wake_info = auto_wake_if_needed(objet, db)
+
+    # Transition Disponible → Occupé avant dispatch.
+    # On ne touche pas aux statuts "durs" (Panne, Signalé, Quarantaine) : la
+    # validation en amont a déjà rejeté Panne/Signalé, et Quarantaine est géré
+    # en policy IoT. Seul un objet Disponible peut devenir Occupé pour une action.
+    previous_statut = objet.statut
+    busy_transitioned = False
+    if objet.statut == "Disponible":
+        objet.statut = "Occupé"
+        db.commit()
+        busy_transitioned = True
+        clear_search_cache()
+        publish_status_change(
+            objet.id_objet, "Occupé", source="action",
+            extra={"task_id": task.id_task, "action": spec["key"]},
+        )
+        # Compteur d'usage : une transition vers Occupé = un usage.
+        record_usage_event(db, objet.id_objet, source="action")
 
     # Dispatch
     result = dispatch_task(task, objet, db)
     db.refresh(task)
+
+    # Restauration du statut si la tâche est terminée (sync) ou a échoué.
+    # Si statut="dispatched" (async), le callback agent s'en chargera.
+    if busy_transitioned and task.status in ("success", "failed", "timeout"):
+        objet.statut = "Disponible" if task.status == "success" else previous_statut
+        db.commit()
+        clear_search_cache()
+        publish_status_change(
+            objet.id_objet, objet.statut, source="action-complete",
+            extra={"task_id": task.id_task, "task_status": task.status},
+        )
 
     if task.status == "failed" or task.status == "timeout":
         # On renvoie 200 avec statut dans le body pour que le front affiche
@@ -217,7 +264,9 @@ def agent_callback(
     Endpoint public (non-JWT) appelé par l'agent local pour notifier la fin
     d'une tâche asynchrone. Protégé par un jeton partagé dans l'en-tête.
     """
-    if x_agent_token != AGENT_SHARED_TOKEN:
+    if not AGENT_SHARED_TOKEN or not x_agent_token or not hmac.compare_digest(
+        x_agent_token.encode("utf-8"), AGENT_SHARED_TOKEN.encode("utf-8")
+    ):
         raise HTTPException(401, "Token agent invalide")
 
     task = db.query(models.DeviceTask).filter(
@@ -236,4 +285,22 @@ def agent_callback(
     if payload.status in ("success", "failed"):
         task.completed_at = datetime.utcnow()
     db.commit()
+
+    # Si la tâche est terminée (success/failed) et que l'objet était en Occupé
+    # à cause de cette action, on le libère. On ne restaure pas le statut
+    # précédent en cas d'échec : le dispositif a peut-être eu un vrai problème,
+    # on préfère laisser Occupé visible brièvement puis le ramener Disponible
+    # (le heartbeat corrigera si l'objet est en panne).
+    if payload.status in ("success", "failed"):
+        objet = db.query(models.Objet).filter(
+            models.Objet.id_objet == task.id_objet
+        ).first()
+        if objet and objet.statut == "Occupé":
+            objet.statut = "Disponible"
+            db.commit()
+            clear_search_cache()
+            publish_status_change(
+                objet.id_objet, "Disponible", source="agent-callback",
+                extra={"task_id": task.id_task, "task_status": payload.status},
+            )
     return {"ok": True, "task_id": task.id_task, "status": task.status}

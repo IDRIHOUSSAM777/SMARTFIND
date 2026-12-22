@@ -19,7 +19,7 @@ class ObjetBase(BaseModel):
     nom_model: str
     type_objet: str
     nom_marque: str
-    mac_adresse: str
+    mac_adresse: Optional[str] = None
 
 class ObjetCreate(ObjetBase):
     id_salle: int
@@ -79,12 +79,28 @@ class UserCreate(BaseModel):
     nom: str
     prenom: str
 
+class AdminUserCreate(BaseModel):
+    email: str
+    nom: str
+    prenom: str
+
+
 class VerifyEmailRequest(BaseModel):
     email: str
     code: str
 
 class ResendOTPRequest(BaseModel):
     email: str
+
+
+class SignupConfirmRequest(BaseModel):
+    """Étape 2 du signup : confirme l'OTP et crée le compte.
+    Les infos personnelles sont renvoyées en bloc avec le code."""
+    email: str
+    password: str
+    nom: str
+    prenom: str
+    code: str
 
 class ForgotPasswordRequest(BaseModel):
     email: str
@@ -99,12 +115,23 @@ class UserUpdate(BaseModel):
     prenom: Optional[str] = None
     current_password: Optional[str] = None
     password: Optional[str] = None
+    # OTP requis uniquement quand `password` est renseigné — la mise à jour de
+    # nom/prenom seuls reste accessible sans vérification email.
+    code: Optional[str] = None
+
+
+class RequestPasswordOTPRequest(BaseModel):
+    """Demande l'envoi d'un code de vérification email avant changement de mot de passe."""
+    current_password: str
 
 class UserResponse(BaseModel):
     id_utilisateur: int
     email: str
     nom: str
     prenom: str
+    status: str
+    created_by_admin: bool
+
     
     class Config:
         from_attributes = True
@@ -128,7 +155,8 @@ class AlerteResponse(BaseModel):
     source: str
     date_alerte: datetime
     est_resolu: bool
-    
+    status: str = "active"  # « active » | « resolved »
+
     # Pour afficher les noms au lieu des ID (Plus lisible)
     nom_objet: str
     nom_signaleur: Optional[str] = "Système IoT"
@@ -147,8 +175,14 @@ class HistoriqueResponse(BaseModel):
 
 class CategoryResponse(BaseModel):
     nom: str
-    count: int # Le nombre d'objets dans cette catégorie (ex: 5 Imprimantes)
-    
+    count: int  # Nombre d'objets DISTINCT dans cette catégorie (type ou fonction).
+    # `kinds` indique les "façons" dont cette catégorie est représentée :
+    #   ["type"]            → uniquement un type natif (ex: "Routeur")
+    #   ["fonction"]        → uniquement une fonctionnalité (ex: "Bluetooth")
+    #   ["type", "fonction"] → les deux ; un Scanner natif ET une imprimante
+    #                          avec fonction Scanner partagent le nom
+    kinds: List[str] = []
+
     class Config:
         from_attributes = True
 # --- Equipment Details & Reservation Queue ---
@@ -246,3 +280,102 @@ class AgentCallback(BaseModel):
     status: str  # success | failed | running
     result_url: Optional[str] = None
     error: Optional[str] = None
+
+
+
+# ─────────────────────────────────────────────────────────────────────
+#  Noeud / Edge Node — schemas pour /admin/nodes
+# ─────────────────────────────────────────────────────────────────────
+
+class NoeudAssignmentResponse(BaseModel):
+    num_etage: int
+    is_primary: bool
+    assigned_by: str
+    assigned_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class NoeudResponse(BaseModel):
+    id_noeud: int
+    nom: str
+    description: Optional[str] = None
+    mac_adresse: Optional[str] = None
+    ip_adress: str
+    port: int
+    statut: str  # Active | Degraded | Offline | Panne
+    cpu_load: float
+    object_count: int
+    last_heartbeat: Optional[datetime] = None
+    consecutive_misses: int
+    etat_ressources: Optional[str] = None
+    date_creation: datetime
+    assignments: List[NoeudAssignmentResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class NoeudCreate(BaseModel):
+    """Création d'un noeud + attribution étage principal + étages secondaires
+    optionnels.
+
+    `port` et `token` sont AUTO-générés côté serveur (séquence Postgres pour
+    le port, secrets.token_urlsafe pour le token). Si fournis par le client
+    ils sont ignorés — l'admin n'a pas besoin de les saisir.
+
+    `mac_adresse` est OBLIGATOIRE — identifiant matériel unique du noeud.
+    Format validé côté endpoint : 6 paires hex séparées par `:` ou `-`.
+    """
+    nom: str
+    ip_adress: str
+    mac_adresse: str   # OBLIGATOIRE — validé format + unicité
+    description: Optional[str] = None
+    primary_etage: Optional[int] = None  # None autorisé uniquement pour seed
+    additional_etages: List[int] = []
+    # Compatibilité ascendante : acceptés mais IGNORÉS par l'endpoint.
+    port: Optional[int] = None
+    token: Optional[str] = None
+
+
+class NoeudUpdate(BaseModel):
+    """Modification d'infos du noeud sans toucher aux assignments.
+
+    Pour changer les attributions, utiliser POST/DELETE /admin/nodes/{id}/floors.
+    `port` et `token` ne sont PAS modifiables après création — gérés par
+    l'orchestrateur uniquement.
+    """
+    nom: Optional[str] = None
+    description: Optional[str] = None
+    ip_adress: Optional[str] = None
+    mac_adresse: Optional[str] = None
+
+
+class AssignFloorRequest(BaseModel):
+    num_etage: int
+    is_primary: bool = False
+
+
+class FloorAttributionEntry(BaseModel):
+    """Vue 'par étage' utilisée par la page Floor Attribution."""
+    num_etage: int
+    nom_etage: Optional[str] = None
+    noeuds: List[NoeudResponse] = []
+    redundancy: int  # nombre de noeuds Active monitorant cet étage
+    health: str      # OK | Degraded | At-Risk | Orphan
+
+
+class FloorAttributionResponse(BaseModel):
+    floors: List[FloorAttributionEntry]
+    orphan_count: int
+    total_nodes: int
+    active_nodes: int
+
+
+class NodeHeartbeatPayload(BaseModel):
+    """Payload envoyé par chaque Edge Node toutes les 15-30s sur
+    POST /admin/nodes/{id}/heartbeat avec X-Edge-Token."""
+    cpu_load: Optional[float] = None      # 0..1
+    object_count: Optional[int] = None
+    etat_ressources: Optional[str] = None  # JSON string libre

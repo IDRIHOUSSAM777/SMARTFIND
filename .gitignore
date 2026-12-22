@@ -1,27 +1,41 @@
-# macOS
+# ── OS / editors ─────────────────────────────────────
 .DS_Store
+.idea/
+.vscode/
+*.swp
+*.bak
 
-# Frontend
-Frontend/node_modules/
+# ── Secrets: never commit real environment files ────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ── Python ───────────────────────────────────────────
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+*.sqlite3
+
+# ── Node / frontend ──────────────────────────────────
+node_modules/
 Frontend/dist/
 Frontend/.vite/
-Frontend/.env
 
-# Backend
-Backend/venv/
-Backend/__pycache__/
-Backend/.env
-Backend/*.sqlite3
-
-# Common
+# ── Logs ─────────────────────────────────────────────
 *.log
-**/__pycache__/
-*.pyc
 
-# Claude local session data
+# ── Runtime data (user uploads, device task files) ──
+Backend/uploads/
+
+# ── Local tooling ────────────────────────────────────
 .claude/
 
-# Dev scratch files (not part of the app)
+# ── Local one-off scripts (not part of the app) ─────
+Backend/scratch/
 Backend/out*.txt
 Backend/sql_output.txt
 Backend/req_test*.py
@@ -32,4 +46,10 @@ Backend/test_nlp.py
 Backend/test_search.py
 Backend/test_pipeline.py
 Backend/test_extraction.py
+Backend/test_conn.py
 Backend/migration.py
+Backend/add_columns.py
+Backend/check_salles.py
+Backend/update_salles.py
+Backend/relabel_node_tokens.py
+Backend/seed_lamp.py

@@ -7,6 +7,7 @@ const emptyPasswordForm = {
   current_password: '',
   password: '',
   confirm_password: '',
+  code: '',
 };
 
 const getErrorMessage = (err, fallback, validationLabel) => {
@@ -35,6 +36,11 @@ const Profile = () => {
   const [passwordForm, setPasswordForm] = useState(emptyPasswordForm);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
+  // Étapes du changement de mot de passe :
+  //   'credentials' → saisie ancien + nouveau mot de passe
+  //   'verify'      → saisie OTP envoyé par email puis validation finale
+  const [passwordStep, setPasswordStep] = useState('credentials');
+  const [requestingOtp, setRequestingOtp] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -62,6 +68,7 @@ const Profile = () => {
   const resetEditState = () => {
     setEditingField(null);
     setPasswordForm(emptyPasswordForm);
+    setPasswordStep('credentials');
     setFeedback({ type: '', message: '' });
   };
 
@@ -70,7 +77,10 @@ const Profile = () => {
     setFeedback({ type: '', message: '' });
     if (field === 'nom') setNomInput(user?.nom || '');
     if (field === 'prenom') setPrenomInput(user?.prenom || '');
-    if (field === 'password') setPasswordForm(emptyPasswordForm);
+    if (field === 'password') {
+      setPasswordForm(emptyPasswordForm);
+      setPasswordStep('credentials');
+    }
   };
 
   const cancelEdit = () => {
@@ -131,10 +141,12 @@ const Profile = () => {
     }
   };
 
-  const submitPassword = async (event) => {
+  const requestPasswordOtp = async (event) => {
     event.preventDefault();
     const { current_password, password, confirm_password } = passwordForm;
 
+    // Pré-validation côté front : pas la peine d'envoyer un email si les
+    // champs locaux sont déjà mauvais.
     if (!current_password || !password || !confirm_password) {
       setFeedback({ type: 'error', message: t('profile.fillAllFields') });
       return;
@@ -149,8 +161,33 @@ const Profile = () => {
     }
 
     try {
+      setRequestingOtp(true);
+      setFeedback({ type: '', message: '' });
+      await api.post('/users/me/password/request-otp', { current_password });
+      setPasswordStep('verify');
+      flashFeedback('success', "Code envoyé à votre adresse email.");
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: getErrorMessage(err, t('profile.saveFailed'), t('profile.validationError')),
+      });
+    } finally {
+      setRequestingOtp(false);
+    }
+  };
+
+  const submitPassword = async (event) => {
+    event.preventDefault();
+    const { current_password, password, code } = passwordForm;
+
+    if (!code || !code.trim()) {
+      setFeedback({ type: 'error', message: "Code de vérification requis." });
+      return;
+    }
+
+    try {
       setSaving(true);
-      await api.put('/users/me', { current_password, password });
+      await api.put('/users/me', { current_password, password, code: code.trim() });
       resetEditState();
       flashFeedback('success', t('profile.passwordUpdated'));
     } catch (err) {
@@ -160,6 +197,23 @@ const Profile = () => {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const resendPasswordOtp = async () => {
+    const { current_password } = passwordForm;
+    if (!current_password) return;
+    try {
+      setRequestingOtp(true);
+      await api.post('/users/me/password/request-otp', { current_password });
+      flashFeedback('success', "Nouveau code envoyé.");
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: getErrorMessage(err, t('profile.saveFailed'), t('profile.validationError')),
+      });
+    } finally {
+      setRequestingOtp(false);
     }
   };
 
@@ -318,44 +372,75 @@ const Profile = () => {
 
             <div className="pf-row">
               {editingField === 'password' ? (
-                <form className="pf-edit-form" onSubmit={submitPassword}>
-                  <div className="pf-row-label">{t('profile.changePassword')}</div>
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder={t('profile.currentPassword')}
-                    value={passwordForm.current_password}
-                    onChange={(e) => setPasswordForm((p) => ({ ...p, current_password: e.target.value }))}
-                    autoComplete="current-password"
-                    required
-                  />
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder={t('profile.newPassword')}
-                    value={passwordForm.password}
-                    onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
-                    autoComplete="new-password"
-                    required
-                  />
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder={t('profile.confirmPassword')}
-                    value={passwordForm.confirm_password}
-                    onChange={(e) => setPasswordForm((p) => ({ ...p, confirm_password: e.target.value }))}
-                    autoComplete="new-password"
-                    required
-                  />
-                  <div className="pf-edit-actions">
-                    <button type="button" className="btn" onClick={cancelEdit} disabled={saving}>
-                      {t('profile.cancel')}
-                    </button>
-                    <button type="submit" className="btn btn-primary" disabled={saving}>
-                      {saving ? t('profile.saveInProgress') : t('profile.save')}
-                    </button>
-                  </div>
-                </form>
+                passwordStep === 'credentials' ? (
+                  <form className="pf-edit-form" onSubmit={requestPasswordOtp}>
+                    <div className="pf-row-label">{t('profile.changePassword')}</div>
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder={t('profile.currentPassword')}
+                      value={passwordForm.current_password}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, current_password: e.target.value }))}
+                      autoComplete="current-password"
+                      required
+                    />
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder={t('profile.newPassword')}
+                      value={passwordForm.password}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, password: e.target.value }))}
+                      autoComplete="new-password"
+                      required
+                    />
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder={t('profile.confirmPassword')}
+                      value={passwordForm.confirm_password}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, confirm_password: e.target.value }))}
+                      autoComplete="new-password"
+                      required
+                    />
+                    <div className="pf-edit-actions">
+                      <button type="button" className="btn" onClick={cancelEdit} disabled={requestingOtp}>
+                        {t('profile.cancel')}
+                      </button>
+                      <button type="submit" className="btn btn-primary" disabled={requestingOtp}>
+                        {requestingOtp ? "Envoi du code…" : "Envoyer le code"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form className="pf-edit-form" onSubmit={submitPassword}>
+                    <div className="pf-row-label">Vérification email — {user.email}</div>
+                    <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                      Saisissez le code reçu par email pour confirmer le changement de mot de passe. Le code expire après 5 minutes.
+                    </p>
+                    <input
+                      className="input"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="Code de vérification"
+                      value={passwordForm.code}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, code: e.target.value }))}
+                      autoFocus
+                      required
+                    />
+                    <div className="pf-edit-actions">
+                      <button type="button" className="btn" onClick={cancelEdit} disabled={saving || requestingOtp}>
+                        {t('profile.cancel')}
+                      </button>
+                      <button type="button" className="btn" onClick={resendPasswordOtp} disabled={saving || requestingOtp}>
+                        {requestingOtp ? "Envoi…" : "Renvoyer le code"}
+                      </button>
+                      <button type="submit" className="btn btn-primary" disabled={saving || requestingOtp}>
+                        {saving ? t('profile.saveInProgress') : t('profile.save')}
+                      </button>
+                    </div>
+                  </form>
+                )
               ) : (
                 <>
                   <div className="pf-row-info">

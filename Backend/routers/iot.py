@@ -9,6 +9,8 @@ from data import schemas
 import auth
 from data.database import get_db
 from data.redis_client import clear_search_cache, publish_status_change, publish_event, CHANNEL_STATUTS, redis_client
+from data.alert_service import raise_or_rearm_alert, auto_resolve_alerts_for_object
+from data.usage_service import record_usage_event
 from security import anomaly_detection as sec
 
 # TTL (en secondes) appliqué à chaque clé Redis "heartbeat:{mac}" : si aucun
@@ -117,24 +119,26 @@ def receive_heartbeat(
     status_critique = ["Critical", "Panne", "Erreur", "Surchauffe", "Error"]
     status_warning = ["Warning", "Low Battery", "Papier Bas", "Maintenance"]
     status_ok = ["OK", "Available", "Ready", "Disponible"]
+    status_busy = ["Occupé", "Occupe", "Busy", "InUse", "In-Use"]
 
-    if heartbeat.statut in status_critique:
+    if heartbeat.statut in status_busy:
+        # Capteur passif qui se déclare occupé (bureau connecté, présence, …).
+        # On respecte cette déclaration sauf si l'objet est déjà en état dur.
+        if objet.statut not in ("Panne", "Quarantaine"):
+            transitioning = objet.statut != "Occupé"
+            objet.statut = "Occupé"
+            if transitioning:
+                # Compteur d'usage : ne compte que la transition franche, pas les
+                # heartbeats consécutifs déjà en Occupé.
+                record_usage_event(db, objet.id_objet, source="heartbeat")
+
+    elif heartbeat.statut in status_critique:
         objet.statut = "Panne"
-        
-        alerte_existante = db.query(models.Alerte).filter(
-            models.Alerte.id_objet == objet.id_objet,
-            models.Alerte.est_resolu == False,
-            models.Alerte.source == "IoT"
-        ).first()
-        
-        if not alerte_existante:
-            new_alerte = models.Alerte(
-                message=f"ALERTE CRITIQUE AUTO : {heartbeat.statut}",
-                niveau="Critical",
-                source="IoT",
-                id_objet=objet.id_objet
-            )
-            db.add(new_alerte)
+        raise_or_rearm_alert(
+            db,
+            id_objet=objet.id_objet,
+            message=f"ALERTE CRITIQUE AUTO : {heartbeat.statut}",
+        )
 
     elif heartbeat.statut in status_warning:
         if objet.statut != "Panne":
@@ -156,8 +160,12 @@ def receive_heartbeat(
             db.add(new_alerte)
 
     elif heartbeat.statut in status_ok:
-        if objet.statut in ["Panne", "Signalé"]:
+        # Un capteur peut aussi lever une occupation en se déclarant libre.
+        was_panne = objet.statut == "Panne"
+        if objet.statut in ["Panne", "Signalé", "Occupé"]:
             objet.statut = "Disponible"
+        if was_panne:
+            auto_resolve_alerts_for_object(db, objet.id_objet, source="IoT")
 
     db.commit()
     clear_search_cache()
@@ -180,6 +188,16 @@ def receive_status_webhook(
     if not mac or not nouveau_statut:
         raise HTTPException(400, "Champs requis : mac_adresse, statut")
 
+    # Whitelist : un capteur passif (capteur de présence, bureau connecté, …)
+    # n'a le droit de pousser que ces valeurs. Évite qu'un périphérique mal
+    # configuré injecte un statut arbitraire dans le reste du système.
+    STATUT_AUTORISES = {"Disponible", "Occupé", "Panne", "Signalé"}
+    if nouveau_statut not in STATUT_AUTORISES:
+        raise HTTPException(
+            400,
+            f"Statut '{nouveau_statut}' non autorisé. Valeurs acceptées : {sorted(STATUT_AUTORISES)}",
+        )
+
     objet = db.query(models.Objet).filter(models.Objet.mac_adresse == mac).first()
     if not objet:
         raise HTTPException(404, "Objet inconnu (MAC non reconnue)")
@@ -200,20 +218,30 @@ def receive_status_webhook(
 
     objet.statut = nouveau_statut
 
-    # Auto-création d'alerte si transition vers Panne (anti-doublon)
+    # Compteur d'usage : transition franche vers Occupé.
+    if nouveau_statut == "Occupé" and ancien_statut != "Occupé":
+        record_usage_event(db, objet.id_objet, source="webhook")
+
+    # Un POST /iot/status prouve que l'objet est vivant — on rafraîchit la
+    # clé heartbeat Redis pour empêcher le watcher TTL de le re-basculer
+    # immédiatement en Panne. Sans ça, /iot/status sans /iot/heartbeat
+    # voit son effet effacé sous 30s par le watcher.
+    try:
+        redis_client.setex(f"heartbeat:{mac}", HEARTBEAT_TTL, "alive")
+    except Exception as e:
+        print(f"⚠️ Redis setex heartbeat (via /iot/status) échoué : {str(e)}")
+
+    # Auto-création / ré-armement d'alerte si transition vers Panne
     if nouveau_statut == "Panne" and ancien_statut != "Panne":
-        existante = db.query(models.Alerte).filter(
-            models.Alerte.id_objet == objet.id_objet,
-            models.Alerte.est_resolu == False,
-            models.Alerte.source == "IoT",
-        ).first()
-        if not existante:
-            db.add(models.Alerte(
-                message=f"Panne signalée par webhook : {payload.get('detail', nouveau_statut)}",
-                niveau="Critical",
-                source="IoT",
-                id_objet=objet.id_objet,
-            ))
+        raise_or_rearm_alert(
+            db,
+            id_objet=objet.id_objet,
+            message=f"Panne signalée par webhook : {payload.get('detail', nouveau_statut)}",
+        )
+
+    # Auto-résolution si retour à Disponible/Occupé après Panne
+    if ancien_statut == "Panne" and nouveau_statut in ("Disponible", "Occupé"):
+        auto_resolve_alerts_for_object(db, objet.id_objet, source="IoT")
 
     db.commit()
     clear_search_cache()

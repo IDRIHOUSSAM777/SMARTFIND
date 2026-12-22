@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useI18n } from '../i18n';
+import { useStatusContext } from '../contexts/StatusContext';
+import { getUserPosition } from '../services/userPositionStorage';
 
 const PAGE_SIZE = 10;
 
@@ -11,15 +13,19 @@ const parseStringParam = (value) => {
   return value;
 }
 
-const filtersFromParams = (params) => ({
-  type: parseStringParam(params.get('type')),
-  marque: parseStringParam(params.get('marque')),
-  fonction: parseStringParam(params.get('fonction')),
-  statut: parseStringParam(params.get('statut')),
-  etage: parseStringParam(params.get('etage')),
-  salle: parseStringParam(params.get('salle')),
-  distance_max: parseStringParam(params.get('distance_max')),
-});
+const filtersFromParams = (params) => {
+  const type = parseStringParam(params.get('type'));
+  const category = parseStringParam(params.get('category'));
+  return {
+    type: type || category, // Si on vient des catégories, on pré-remplit le type
+    marque: parseStringParam(params.get('marque')),
+    fonction: parseStringParam(params.get('fonction')),
+    category: category,
+    statut: parseStringParam(params.get('statut')),
+    etage: parseStringParam(params.get('etage')),
+    salle: parseStringParam(params.get('salle')),
+  };
+};
 
 const buildParams = (query, filters, saveClick = false) => {
   const urlParams = new URLSearchParams();
@@ -29,16 +35,12 @@ const buildParams = (query, filters, saveClick = false) => {
   if (filters.type) urlParams.set('type', filters.type);
   if (filters.marque) urlParams.set('marque', filters.marque);
   if (filters.fonction) urlParams.set('fonction', filters.fonction);
+  if (filters.category) urlParams.set('category', filters.category);
   if (filters.statut) urlParams.set('statut', filters.statut);
   if (filters.etage) urlParams.set('etage', filters.etage);
   if (filters.salle) urlParams.set('salle', filters.salle);
-  // Tri par distance activé en permanence : le backend trie par
-  // (étage, distance, pertinence). Si la position utilisateur n'est
-  // pas définie, distance_m est inconnue et le tri retombe sur la pertinence.
+  // Tri par distance activé en permanence
   urlParams.set('distance', '1');
-  if (filters.distance_max !== '' && Number(filters.distance_max) >= 0) {
-    urlParams.set('distance_max', String(filters.distance_max));
-  }
 
   if (saveClick && value) {
     urlParams.set('save', '1');
@@ -87,11 +89,33 @@ const getIcon = (typeObj) => {
   return 'fa-cube';
 };
 
+const getMatchLabel = (objet, query, t, translateData) => {
+  if (!query) return translateData('type', objet.type_objet);
+
+  const q = query.toLowerCase().trim();
+  const type = String(objet.type_objet || '').toLowerCase();
+
+  // Si le type correspond déjà à la recherche, on garde le label simple
+  if (type.includes(q)) return translateData('type', objet.type_objet);
+
+  // Sinon, on cherche si une fonctionnalité match le terme
+  const matchingFunc = objet.fonctionnalites?.find(f =>
+    String(f.nom).toLowerCase().includes(q)
+  );
+
+  if (matchingFunc) {
+    return `${translateData('type', objet.type_objet)} (${matchingFunc.nom})`;
+  }
+
+  return translateData('type', objet.type_objet);
+};
+
 const Search = () => {
   const { t, translateData, locale } = useI18n();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const searchBoxRef = useRef(null);
+  const { getStatus } = useStatusContext();
 
   const [query, setQuery] = useState(params.get('q') || '');
   const [filters, setFilters] = useState(filtersFromParams(params));
@@ -105,14 +129,33 @@ const Search = () => {
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
 
-  const [userPos, setUserPos] = useState(() => {
-    try {
-      const saved = localStorage.getItem('smartfind_user_pos');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  // Mémorise le DERNIER résultat de /search/parse pour éviter de ré-appliquer
+  // les filtres à chaque keystroke (sinon l'utilisateur ne peut pas effacer
+  // un filtre auto-rempli sans qu'il revienne au prochain caractère tapé).
+  // Pas de state React pour les valeurs détectées : on ne les affiche pas
+  // dans un panneau séparé — elles sont directement injectées dans `filters`,
+  // ce qui les fait apparaître pré-sélectionnées dans les dropdowns du
+  // panneau "Filtre" + incrémente le compteur `activeFiltersCount` du
+  // bouton "Filtre". C'est la seule source de vérité visuelle.
+  const prevDetectedRef = useRef({});
+
+  // Position du user pour le tri par proximité. Lue depuis la clé
+  // scopée par compte (cf. userPositionStorage) — empêche un autre
+  // compte logué sur le même navigateur d'écraser la position locale.
+  const [userPos, setUserPos] = useState(() => getUserPosition());
+
+  // Si la position a été (re)configurée sur la carte puis l'utilisateur
+  // navigue ici, on rafraîchit la state — sinon Search resterait avec
+  // une valeur périmée jusqu'au prochain reload.
+  useEffect(() => {
+    const sync = () => setUserPos(getUserPosition());
+    window.addEventListener('smartfind:position:set', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('smartfind:position:set', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
 
   const [options, setOptions] = useState({
     types: [],
@@ -127,7 +170,7 @@ const Search = () => {
     const q = (searchParams.get('q') || '').trim();
 
     const urlParams = new URLSearchParams();
-    const keys = ['q', 'type', 'marque', 'fonction', 'statut', 'etage', 'salle', 'distance', 'distance_max'];
+    const keys = ['q', 'type', 'marque', 'fonction', 'category', 'statut', 'etage', 'salle', 'distance'];
 
     keys.forEach((key) => {
       const val = searchParams.get(key);
@@ -189,7 +232,13 @@ const Search = () => {
   }, []);
 
   useEffect(() => {
-    setQuery(params.get('q') || '');
+    const urlQuery = params.get('q') || '';
+    // Race condition fix : l'URL est mise à jour avec la valeur TRIMMÉE
+    // (`buildParams` strip le whitespace), donc resynchroniser `query`
+    // depuis l'URL effacerait un espace que l'utilisateur vient de taper.
+    // On ne remet à jour que si la version trimmée locale diffère, ce qui
+    // préserve les espaces en cours de frappe.
+    setQuery((prev) => (prev.trim() === urlQuery ? prev : urlQuery));
     setFilters(filtersFromParams(params));
   }, [params]);
 
@@ -252,6 +301,57 @@ const Search = () => {
     return () => clearTimeout(timer);
   }, [query]);
 
+  // ── Auto-extraction des filtres depuis la requête NL ──────────────
+  // Le backend /search/parse retourne ce qu'il a compris ; on remplit
+  // directement les dropdowns du panneau « Filtre » (pas de panneau
+  // séparé « Filtres détectés » — c'était redondant avec le compteur
+  // `activeFiltersCount` du bouton). Logique d'application :
+  //   - Une valeur détectée n'est appliquée que si elle a CHANGÉ depuis
+  //     la dernière détection (sinon, l'utilisateur ne peut pas clear
+  //     un filtre auto-rempli sans qu'il soit ré-injecté au prochain
+  //     keystroke).
+  //   - Une valeur détectée n'écrase JAMAIS un filtre déjà rempli par
+  //     l'utilisateur — c'est lui qui a la priorité.
+  useEffect(() => {
+    const value = query.trim();
+    if (!value) {
+      prevDetectedRef.current = {};
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get('/search/parse', { params: { q: value } });
+        const d = res.data || null;
+        if (!d) return;
+
+        setFilters((prev) => {
+          const next = { ...prev };
+          const apply = (filterKey, detectedKey, transform) => {
+            const newVal = d[detectedKey];
+            const prevVal = prevDetectedRef.current[detectedKey];
+            const isMeaningful = newVal !== null && newVal !== undefined && newVal !== '';
+            const justChanged = newVal !== prevVal;
+            if (isMeaningful && justChanged && !prev[filterKey]) {
+              next[filterKey] = transform ? transform(newVal) : newVal;
+            }
+          };
+          apply('etage', 'num_etage', String);
+          apply('salle', 'salle_id', String);
+          apply('type', 'type_objet');
+          apply('marque', 'nom_marque');
+          apply('fonction', 'fonction');
+          apply('statut', 'statut');
+          return next;
+        });
+
+        prevDetectedRef.current = d;
+      } catch {
+        // Pas d'effet visible côté UI — l'utilisateur peut continuer à taper.
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
   useEffect(() => {
     const handleOutsideClick = (event) => {
       if (searchBoxRef.current && !searchBoxRef.current.contains(event.target)) {
@@ -300,7 +400,6 @@ const Search = () => {
       statut: '',
       etage: '',
       salle: '',
-      distance_max: '',
     });
   };
 
@@ -322,7 +421,6 @@ const Search = () => {
       etage: filters.etage,
       salle: filters.salle,
       distance: true,
-      distance_max: filters.distance_max,
       ...(userPos ? { user_x: userPos.x, user_y: userPos.y, user_etage: userPos.etage } : {})
     };
     console.log("🚀 Payload backend :", JSON.stringify(payload, null, 2));
@@ -382,7 +480,6 @@ const Search = () => {
     filters.statut,
     filters.etage,
     filters.salle,
-    filters.distance_max,
   ].filter(Boolean).length;
 
   const getResultMeta = (objet) => {
@@ -393,16 +490,24 @@ const Search = () => {
     const x = asNumber(salle?.coord_x);
     const y = asNumber(salle?.coord_y);
 
+    // La distance n'a de sens que si l'utilisateur a défini sa position sur la carte.
+    // Sans position utilisateur, on masque la ligne plutôt que d'afficher Math.hypot(x,y)
+    // (qui est la distance à l'origine du repère, pas à l'utilisateur).
     let distance = null;
-    if (Number.isFinite(asNumber(objet.distance_m))) {
+    if (userPos && Number.isFinite(asNumber(objet.distance_m))) {
       distance = asNumber(objet.distance_m);
-    } else if (x !== null && y !== null) {
-      distance = Math.hypot(x, y);
+    } else if (userPos && x !== null && y !== null) {
+      const dx = x - asNumber(userPos.x);
+      const dy = y - asNumber(userPos.y);
+      if (Number.isFinite(dx) && Number.isFinite(dy)) {
+        distance = Math.hypot(dx, dy);
+      }
     }
 
     return {
       salleName,
       etage,
+      hasUserPos: !!userPos,
       distanceLabel: formatDistance(distance, t, locale),
     };
   };
@@ -513,6 +618,22 @@ const Search = () => {
               </label>
 
               <label className="filter-field">
+                <span>{t('search.floorLabel')}</span>
+                <select
+                  className="select"
+                  value={filters.etage}
+                  onChange={(e) => updateFilter('etage', e.target.value)}
+                >
+                  <option value="">{t('common.all')}</option>
+                  {options.etages.map((n) => (
+                    <option key={n} value={n}>
+                      {`${t('search.floorPrefix')} ${n}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="filter-field">
                 <span>{t('common.room')}</span>
                 <select className="select" value={filters.salle} onChange={(e) => updateFilter('salle', e.target.value)}>
                   <option value="">{t('common.allF')}</option>
@@ -524,20 +645,7 @@ const Search = () => {
                 </select>
               </label>
 
-              <label className="filter-field">
-                <span>{t('search.distanceMax')}</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  className="input"
-                  placeholder={t('search.distanceExample')}
-                  value={filters.distance_max}
-                  onChange={(e) => updateFilter('distance_max', e.target.value)}
-                  disabled={!userPos}
-                  title={!userPos ? "Définissez votre position sur la Carte pour activer ce filtre" : ''}
-                />
-              </label>
+
             </div>
 
             <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
@@ -549,6 +657,15 @@ const Search = () => {
 
 
 
+        {/* Les filtres détectés (étage / salle / type / marque / …) sont
+            directement injectés dans le state `filters` par l'effect
+            /search/parse plus haut. Ils apparaissent donc :
+              - pré-sélectionnés dans les dropdowns du panneau « Filtre »
+                (Type, Étage, Salle, Marque, Statut)
+              - dans le compteur du bouton « Filtre » (activeFiltersCount)
+            Pas de panneau séparé « Filtres détectés » — un seul endroit
+            de vérité visuelle = le composant Filtre lui-même. */}
+
         <div className="found">
           <span>{loading ? t('search.searching') : `${results.length} ${t('search.results')}`}</span>
         </div>
@@ -556,13 +673,14 @@ const Search = () => {
         <section className="results">
           {pagedResults.map((r) => {
             const meta = getResultMeta(r);
+            const liveStatut = getStatus(r.id_objet) ?? r.statut;
 
             return (
               <article key={r.id_objet} className="card res res-card" onClick={() => navigate(`/equipment/${r.id_objet}`)} style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
                 <div style={{ flexShrink: 0 }}>
                   {r.url_photo ? (
                     <img
-                      src={`http://127.0.0.1:8000${r.url_photo}`}
+                      src={`${api.defaults.baseURL}${r.url_photo}`}
                       alt={r.nom_model}
                       style={{ width: '90px', height: '90px', objectFit: 'cover', borderRadius: '10px', border: '1px solid var(--border)' }}
                     />
@@ -574,7 +692,7 @@ const Search = () => {
                 </div>
                 <div className="res-main" style={{ flex: 1 }}>
                   <div className="res-name">{r.nom_model}</div>
-                  <div className="res-type-brand">{translateData('type', r.type_objet)} - {r.nom_marque}</div>
+                  <div className="res-type-brand">{getMatchLabel(r, query, t, translateData)} - {r.nom_marque}</div>
 
                   <div className="res-meta-line">
                     <i className="fa-solid fa-location-dot" />
@@ -584,14 +702,12 @@ const Search = () => {
                     </span>
                   </div>
 
-                  <div className="res-meta-line">
-                    <i className="fa-regular fa-compass" />
-                    <span>{meta.distanceLabel} {t('search.distanceFromUser')}</span>
-                  </div>
+                  {/* Affichage de la distance volontairement masqué côté UI.
+                      Le backend continue de la calculer et de l'utiliser pour le ranking. */}
                 </div>
 
                 <div className="res-right">
-                  <span className={`badge ${getStatusClass(r.statut)}`}>{translateData('status', r.statut)}</span>
+                  <span className={`badge ${getStatusClass(liveStatut)}`}>{translateData('status', liveStatut)}</span>
                   <span className="res-link">{t('search.viewDetails')} <i className="fa-solid fa-angle-right" /></span>
                 </div>
               </article>

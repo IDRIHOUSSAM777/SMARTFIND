@@ -1,6 +1,6 @@
 import logging
 import math
-from typing import Optional
+from typing import Optional, List
 from sqlalchemy import func, or_, case, literal
 from sqlalchemy.orm import Session, joinedload
 from data import models
@@ -85,6 +85,8 @@ class SmartSearchEngine:
         user_x,
         user_y,
         user_etage,
+        etages_index=None,
+        category_filter: Optional[str] = None,
         debug: bool = False,
     ):
         scored = []
@@ -120,7 +122,7 @@ class SmartSearchEngine:
                 if obj.salle.num_etage == user_etage:
                     floor_bonus = 25.0
 
-            dist = RankingEngine.distance_from_user(obj, user_x, user_y, user_etage)
+            dist = RankingEngine.distance_from_user(obj, user_x, user_y, user_etage, etages_index)
             distance_bonus = RankingEngine.distance_score(dist) if sort_by_distance else 0.0
 
             # Filtre max_distance : n'est appliqué que si la distance est
@@ -156,6 +158,16 @@ class SmartSearchEngine:
             # on renvoie None pour que le frontend affiche "—" au lieu de "inf m".
             obj.distance_m = dist if math.isfinite(dist) else None
 
+            # ─── Native Match : où la catégorie matche-t-elle l'objet ? ───
+            # 0 = match natif (type_objet = catégorie demandée)
+            # 1 = match indirect (uniquement via fonctionnalité)
+            # 2 = pas de catégorie demandée → neutre
+            obj.native_rank = 2
+            if category_filter:
+                cat_norm = (category_filter or "").strip().lower()
+                obj_type_norm = (obj.type_objet or "").strip().lower()
+                obj.native_rank = 0 if cat_norm and cat_norm == obj_type_norm else 1
+
             if debug:
                 obj._score_breakdown = {
                     "sql_composite": round(sql_score, 2),
@@ -186,13 +198,17 @@ class SmartSearchEngine:
             # Score: availability + similarity*300 so a decent near-miss doesn't outrank a real match.
             avail = RankingEngine.sql_availability_score()
             composite = (avail + sim * 300.0).label("sql_score")
+            # Seuil bas (0.10) : on est en *dernier recours* — mieux vaut
+            # remonter un voisin trigramme imparfait que renvoyer 0 résultat.
+            # Le ré-ranking Python (tier=trigram=40) pénalise déjà ces hits
+            # pour qu'ils restent en bas si un vrai match émerge ailleurs.
             rows = (
                 db.query(models.Objet, sim, composite.label("sql_score"))
                 .options(joinedload(models.Objet.salle), joinedload(models.Objet.fonctionnalites))
                 .outerjoin(models.Salle)
-                .filter(sim > 0.18)
+                .filter(sim > 0.10)
                 .order_by(sim.desc())
-                .limit(20)
+                .limit(30)
                 .all()
             )
             return rows
@@ -213,12 +229,14 @@ class SmartSearchEngine:
         filtre_marque: str = None,
         filtre_statut: str = None,
         filtre_fonction: str = None,
+        filtre_category: str = None,
         sort_by_distance: bool = False,
         max_distance: float = None,
         sort_by: str = None,
         user_x: Optional[float] = None,
         user_y: Optional[float] = None,
         user_etage: Optional[int] = None,
+        allowed_statuses: Optional[List[str]] = None,
         debug: bool = False,
     ):
         raw_query = (query or "").strip()
@@ -271,6 +289,154 @@ class SmartSearchEngine:
             if inferred:
                 nlp_filters["type_objet"] = inferred
 
+        target_type = filtre_type if filtre_type else nlp_filters.get("type_objet")
+        target_marque = filtre_marque if filtre_marque else nlp_filters.get("nom_marque")
+        target_fonction = filtre_fonction if filtre_fonction else nlp_filters.get("fonction")
+
+        # ── Graceful degrade for inferred-but-absent types ────────────────
+        # Si l'NLP infère un type qui N'EXISTE PAS en base (ex : « visio »,
+        # « lampe », « camera » alors qu'aucun objet de ce type n'a été
+        # provisionné), appliquer un filtre SQL strict garantirait 0 résultat.
+        # Dans ce cas, on garde l'INTENT pour l'expansion de termes (le texte
+        # « camera » sera quand même cherché dans nom_model/description) mais
+        # on RELÂCHE le filtre de type, en laissant la pertinence textuelle
+        # + le fallback trigram s'occuper du reste. Seules les inférences
+        # NLP sont concernées — un `filtre_type` explicite (clic catégorie)
+        # reste strict, car l'utilisateur a explicitement choisi.
+        inferred_type_absent_from_db = False
+        if target_type and not filtre_type:
+            avail_norm = {normalize_text(t) for t in available_types}
+            if normalize_text(target_type) not in avail_norm:
+                inferred_type_absent_from_db = True
+                logger.info(
+                    f"[Search] Inferred type '{target_type}' absent from DB — "
+                    f"dropping strict type filter, keeping text expansion"
+                )
+                target_type = None
+
+        # ── 1.1 Goal Detection (Types & Functions) ─────────────────
+        # Identify which terms in the query are 'Goals' (Roles/Features).
+        # If the user provides multiple, they likely want a multifunction device.
+        goal_keywords = set()
+        
+        # Add explicit filters if passed via API or identified by NLP
+        if target_type: goal_keywords.add(target_type.lower())
+        if target_fonction: goal_keywords.add(target_fonction.lower())
+        
+        # Add any term that matches a known type or functionality in the DB.
+        # On itère sur les termes AUTOCORRIGÉS (`corrected_terms`) — pas sur
+        # `expanded_terms` (qui injecterait des synonymes mal orthographiés du
+        # type « wi-fi » vs « wifi », et causerait du AND-filtering trop strict).
+        # `corrected_terms` rattrape les fautes (« imprimant » → « imprimante »)
+        # tout en restant fidèle à l'intention utilisateur. La couverture par
+        # synonymes reste assurée par le SQL de retrieval.
+        avail_types_lower = {at.lower() for at in available_types}
+        avail_fonctions_lower = {af.lower() for af in available_fonctions}
+        # On garde l'ORDRE pour pouvoir identifier le « premier type » comme
+        # type principal plus loin.
+        ordered_terms_for_goals = list(corrected_terms or original_terms)
+
+        # Détecte les fragments de noms de modèles (« M404 », « X1 »,
+        # « LBP6230dw »…) : alphanumérique mixte ou tokens accompagnés d'un
+        # chiffre dans la requête. Ces tokens ne doivent JAMAIS forcer un
+        # filtre fonctionnalité strict — l'utilisateur cherche un modèle
+        # spécifique, pas une capability.
+        def _looks_like_model_fragment(token: str) -> bool:
+            if not token:
+                return False
+            has_digit = any(c.isdigit() for c in token)
+            has_alpha = any(c.isalpha() for c in token)
+            return has_digit and has_alpha
+
+        # Y a-t-il un fragment de modèle dans la requête ? Si oui, on
+        # désactive le matching par sous-chaîne (trop bruité dans ce contexte).
+        query_has_model_fragment = any(
+            _looks_like_model_fragment(t) for t in ordered_terms_for_goals
+        )
+
+        # Pour permettre à un mot-clé partiel comme « couleur » de matcher
+        # une fonction nommée « Impression couleur », on retient aussi les
+        # tokens qui apparaissent comme sous-chaîne dans une fonction.
+        # MAIS : avec un seuil de longueur (≥ 5) pour éviter le piège où des
+        # fragments génériques de 3 lettres comme « pro » (← « LaserJet Pro »)
+        # se retrouvent à matcher « Projection HD » et imposent un filtre
+        # `EXISTS fonctionnalite.nom ILIKE '%pro%'` qui exclut les modèles
+        # légitimes (cas HP LaserJet Pro M404).
+        SUBSTRING_GOAL_MIN_LEN = 5
+        for t in ordered_terms_for_goals:
+            t_norm = t.lower()
+            if len(t_norm) < 3:
+                continue
+            if t_norm in avail_types_lower or t_norm in avail_fonctions_lower:
+                # Match exact (token == nom de type OU nom de fonction) — sûr.
+                goal_keywords.add(t_norm)
+                continue
+            # Match par sous-chaîne d'une fonctionnalité : on resserre.
+            # Conditions cumulatives :
+            #   - le token fait au moins SUBSTRING_GOAL_MIN_LEN caractères
+            #   - la requête ne contient PAS de fragment de modèle (sinon
+            #     l'utilisateur cherche un nom précis, pas une capability)
+            #   - le token n'est lui-même PAS un fragment de modèle
+            if (
+                len(t_norm) >= SUBSTRING_GOAL_MIN_LEN
+                and not query_has_model_fragment
+                and not _looks_like_model_fragment(t_norm)
+                and any(t_norm in af for af in avail_fonctions_lower)
+            ):
+                goal_keywords.add(t_norm)
+            # Mots-clés « multifonction » : reconnaît les variantes morphologiques
+            # (multifonction, multifonctionnel, multifonctionnelle, multifonctions,
+            # multi-fonction, multifunction, multifunctional, mfp, all-in-one).
+            # On utilise startswith pour absorber les suffixes -el / -elle / -s.
+            mf_roots = ("multifonction", "multifunction", "multifontion")
+            if any(t_norm.startswith(root) for root in mf_roots) or t_norm in ("mfp", "all-in-one"):
+                goal_keywords.add("__multifunction__")
+
+        # Détection de phrases multi-fonctions sur la requête entière.
+        # On vérifie deux choses :
+        #   (a) phrases littérales — pour les requêtes propres
+        #   (b) co-occurrence d'un quantificateur (« plusieurs », « multiple »,
+        #       « multi ») et d'un mot-fonction (« fonction », « fonctionnalité »…)
+        #       dans `expanded_terms`. Cette voie utilise les tokens AUTOCORRIGÉS,
+        #       donc « pleusieurs » → « plusieurs » et « imprimente » → « imprimante »
+        #       sont déjà rattrapés et la détection survit aux fautes.
+        rq_norm = normalize_text(raw_query or "")
+        multi_phrase_patterns = (
+            "plusieurs fonctionnalite",
+            "plusieurs fonction",
+            "multiple feature",
+            "multiple function",
+            "offre plusieurs",
+            "multi fonction",        # cas « multi fonction » (espace)
+            "multi function",
+            "tout en un",
+            "all-in-one",
+            "all in one",
+        )
+        if any(p in rq_norm for p in multi_phrase_patterns):
+            goal_keywords.add("__multifunction__")
+
+        # Co-occurrence quantifieur + mot-fonction sur les termes corrigés.
+        exp_set = {t.lower() for t in (expanded_terms or [])}
+        quantifier_set = {"plusieurs", "multiple", "many", "several", "multi", "divers", "differentes", "different"}
+        fonction_set = {"fonction", "fonctions", "fonctionnalite", "fonctionnalites", "feature", "features", "function", "functions", "possibilite", "possibilites"}
+        if exp_set & quantifier_set and exp_set & fonction_set:
+            goal_keywords.add("__multifunction__")
+
+        is_strict_refinement = len(goal_keywords) > 1
+
+        # Type principal pour la logique de filtrage strict : on prend le PREMIER
+        # token de l'utilisateur (après autocorrection) qui matche un type connu.
+        # Empêche le NLP de « voler » la place de type principal au profit d'un
+        # mot secondaire : ex. « imprimante scanner » → primary = imprimante
+        # (premier mot), même si le NLP a inféré target_type=Scanner.
+        primary_goal_norm = ""
+        for t in ordered_terms_for_goals:
+            tn = t.lower()
+            if tn in avail_types_lower:
+                primary_goal_norm = tn
+                break
+
         # Remove filter words from text-search so they're not double-counted
         terms_to_exclude = []
         if nlp_filters.get("salle_text_raw"):
@@ -278,9 +444,12 @@ class SmartSearchEngine:
         if nlp_filters.get("etage_text_raw"):
             terms_to_exclude.extend(normalize_text(nlp_filters.get("etage_text_raw")).split())
 
-        target_type = filtre_type if filtre_type else nlp_filters.get("type_objet")
-        target_marque = filtre_marque if filtre_marque else nlp_filters.get("nom_marque")
-        target_fonction = filtre_fonction if filtre_fonction else nlp_filters.get("fonction")
+        # ── Logic Inconsistency Fix ──────────────────────────────────
+        # If the same keyword matched both a Type and a Function (e.g. "Scanner"),
+        # we prioritize the Type and drop the Function filter to avoid empty results
+        # for dedicated hardware that doesn't have redundant functionality tags.
+        if target_type and target_fonction and target_type.lower() == target_fonction.lower():
+            target_fonction = None
 
         if target_type:
             terms_to_exclude.append(normalize_text(target_type))
@@ -317,26 +486,111 @@ class SmartSearchEngine:
             or max_distance is not None
             or target_salle_text
         ):
-            sql = sql.join(models.Salle)
+            sql = sql.outerjoin(models.Salle)
             joined_salle = True
 
-        if target_fonction:
-            sql = sql.join(models.Objet.fonctionnalites)
-
+        joined_fonc = False
         if target_etage is not None:
             sql = sql.filter(models.Salle.num_etage == target_etage)
         if target_salle_text:
             sql = sql.filter(models.Salle.nom_salle == target_salle_text)
         if filtre_salle_id is not None:
             sql = sql.filter(models.Salle.id_salle == filtre_salle_id)
+
+        # Broadened Type Filter: Matches against type_objet OR any Functionality name
         if target_type:
-            sql = sql.filter(models.Objet.type_objet.ilike(f"%{target_type}%"))
+            if not joined_fonc:
+                sql = sql.outerjoin(models.Objet.fonctionnalites)
+                joined_fonc = True
+            sql = sql.filter(
+                or_(
+                    models.Objet.type_objet.ilike(f"%{target_type}%"),
+                    models.Fonctionnalite.nom.ilike(f"%{target_type}%")
+                )
+            )
+
         if target_marque:
             sql = sql.filter(models.Objet.nom_marque.ilike(f"%{target_marque}%"))
-        if target_statut:
-            sql = sql.filter(models.Objet.statut.ilike(f"%{target_statut}%"))
+        if filtre_statut:
+            sql = sql.filter(models.Objet.statut == filtre_statut)
+        
+        if allowed_statuses:
+            sql = sql.filter(models.Objet.statut.in_(allowed_statuses))
+
+        
+        # Explicit Function Filter (Only if requested via 'fonction' parameter)
         if target_fonction:
+            if not joined_fonc:
+                sql = sql.outerjoin(models.Objet.fonctionnalites)
+                joined_fonc = True
             sql = sql.filter(models.Fonctionnalite.nom.ilike(f"%{target_fonction}%"))
+
+        # Catégorie stricte : un objet appartient à une catégorie uniquement si
+        # son `type_objet` correspond. Une imprimante multifonction avec
+        # capacité scan n'apparaît PAS dans la catégorie « Scanner ».
+        if filtre_category:
+            sql = sql.filter(models.Objet.type_objet.ilike(f"%{filtre_category}%"))
+
+
+        # ── 3. Strict Multi-Goal / Multifunction Filtering ──────────
+        # If the user provides multiple objectives (e.g. "scanner wifi"),
+        # we enforce that the object must satisfy ALL of them.
+        if is_strict_refinement:
+            # Le « type principal » utilisé pour décider quels goals sont
+            # primaires vs secondaires est calculé plus haut à partir de l'ORDRE
+            # des tokens utilisateur — pas du `target_type` inféré par le NLP,
+            # qui peut piocher n'importe quel mot-type même s'il vient en 2e.
+            primary_type_norm = primary_goal_norm or (target_type or "").lower()
+
+            for goal in goal_keywords:
+                if goal == "__multifunction__":
+                    # « Multifonction » signifie >= 2 fonctionnalités, pas 1.
+                    # Sous-requête : ids des objets ayant au moins 2 entrées
+                    # dans la table d'association objet ↔ fonctionnalité.
+                    multi_func_ids = (
+                        db.query(models.association_objet_fonction.c.id_objet)
+                        .group_by(models.association_objet_fonction.c.id_objet)
+                        .having(func.count(models.association_objet_fonction.c.id_fonction) >= 2)
+                        .subquery()
+                    )
+                    sql = sql.filter(models.Objet.id_objet.in_(
+                        db.query(multi_func_ids.c.id_objet)
+                    ))
+                    continue
+
+                # Le goal correspond-il au type principal ? (ex. user a tapé
+                # « imprimante imprimante » ou « imprimante printer ») → on
+                # accepte type OU fonctionnalité.
+                is_primary_goal = (
+                    primary_type_norm
+                    and (goal == primary_type_norm or goal in primary_type_norm or primary_type_norm in goal)
+                )
+
+                if primary_type_norm and not is_primary_goal:
+                    # Type principal fixé + goal SECONDAIRE → doit être une
+                    # FONCTIONNALITÉ de l'objet (pas un type différent).
+                    # Empêche « imprimante scanner » de remonter un objet
+                    # de type=Scanner ayant une fonction « Imprimer » :
+                    # l'utilisateur veut une imprimante qui scanne, pas
+                    # un scanner qui imprime.
+                    sql = sql.filter(
+                        models.Objet.fonctionnalites.any(
+                            models.Fonctionnalite.nom.ilike(f"%{goal}%")
+                        )
+                    )
+                else:
+                    # Pas de type principal OU le goal EST le type principal.
+                    # Comportement permissif : type OU fonctionnalité.
+                    stmt = or_(
+                        models.Objet.type_objet.ilike(f"%{goal}%"),
+                        models.Objet.fonctionnalites.any(
+                            models.Fonctionnalite.nom.ilike(f"%{goal}%")
+                        ),
+                    )
+                    sql = sql.filter(stmt)
+
+        if joined_fonc:
+            sql = sql.distinct()
 
         has_entity_filters = any([
             target_etage is not None,
@@ -346,11 +600,12 @@ class SmartSearchEngine:
             target_marque,
             target_statut,
             target_fonction,
+            filtre_category,
         ])
 
         if query_clean:
             if not joined_salle:
-                sql = sql.join(models.Salle)
+                sql = sql.outerjoin(models.Salle)
                 joined_salle = True
 
             document = func.concat_ws(
@@ -424,6 +679,15 @@ class SmartSearchEngine:
             bm25_scorer.build(db)
             semantic_service.build(db)  # builds corpus embeddings if not cached
 
+        # Pré-charge l'index des étages (avec leurs points de sortie) pour
+        # routage walking-effort. Une seule requête, partagée par toutes les
+        # évaluations de distance qui suivent.
+        etages_index = None
+        if user_x is not None and user_y is not None and user_etage is not None:
+            etages_index = {
+                e.num_etage: e for e in db.query(models.Etage).all()
+            }
+
         # ── 6. Python-side scoring : BM25 + semantic + palier + contexte ────
         scored_results = self._score_rows(
             rows,
@@ -439,6 +703,8 @@ class SmartSearchEngine:
             user_x=user_x,
             user_y=user_y,
             user_etage=user_etage,
+            etages_index=etages_index,
+            category_filter=filtre_category,
             debug=debug,
         )
 
@@ -447,21 +713,75 @@ class SmartSearchEngine:
             for obj, _ in scored_results:
                 obj.match_tier = "trigram"
 
-        # ── 6. Final sort ─────────────────────────────────────────────
-        if sort_by == "distance" or sort_by_distance:
-            def distance_key(x):
-                obj, d = x[0], x[1]
-                etage_diff = 0
-                if user_etage is not None and obj.salle and obj.salle.num_etage is not None:
-                    etage_diff = abs(obj.salle.num_etage - user_etage)
-                dt = d if math.isfinite(d) else float("inf")
-                return (etage_diff, dt, -getattr(obj, "relevance_score", 0.0))
+        # ── 6. Tri hiérarchique principal ─────────────────────────────
+        # Health  ➔  Specialization  ➔  Floor proximity  ➔  Walking distance  ➔  Text accuracy
+        # 1. Statut       (Disponible > Occupé > Quarantaine > Signalé > Panne)
+        # 2. Native       (type natif > catégorie via fonctionnalité > neutre)
+        # 3. Floor diff   |Δétage| — étage 0 → 1 → 2 → ... ; CRITIQUE pour qu'un
+        #                 objet à l'étage adjacent passe avant un objet 2 étages
+        #                 plus loin, indépendamment de la distance 2D (sans cela,
+        #                 FLOOR_HEIGHT_METERS=3 ne fait que ~3m de différence sur
+        #                 ~50m de marche horizontale → quasi-tie → id_objet décide,
+        #                 ordre apparemment aléatoire).
+        # 4. Distance     (proche > éloigné, walking-effort routée — tie-break
+        #                 INTRA-étage ou entre étages à floor_diff identique)
+        # 5. Relevance    (BM25 + sémantique + tier_bonus, ultime tie-breaker)
+        # 6. id_objet     (stabilité — évite les permutations entre requêtes)
+        def master_sort_key(x):
+            obj, d = x[0], x[1]
 
-            scored_results.sort(key=distance_key)
-        else:
-            scored_results.sort(key=lambda x: getattr(x[0], "relevance_score", 0.0), reverse=True)
+            s_order = RankingEngine.status_rank(obj.statut)
 
-        return [item[0] for item in scored_results][:50]
+            # Spécialisation : si une catégorie est explicitement demandée,
+            # on utilise `native_rank` calculé dans _score_rows
+            # (0=type natif, 1=via fonctionnalité, 2=non applicable).
+            # Sinon, on retombe sur la détection floue via target_type
+            # (NLP infère parfois un type sans que l'utilisateur n'ait
+            # cliqué sur une catégorie).
+            if filtre_category:
+                native_order = getattr(obj, "native_rank", 2)
+            elif target_type:
+                t_norm = normalize_text(target_type)
+                o_norm = normalize_text(obj.type_objet or "")
+                native_order = 0 if (t_norm and (t_norm in o_norm or o_norm in t_norm)) else 1
+            else:
+                native_order = 0  # neutre : tout le monde est à égalité ici
+
+            # Distance d'étage (en nombre d'étages, pas en mètres). Vaut 99 quand
+            # l'utilisateur n'a pas d'étage de référence ou que l'objet n'a pas
+            # de salle — dans ce cas, ce critère est neutre (tout le monde à 99).
+            obj_etage = obj.salle.num_etage if obj.salle and obj.salle.num_etage is not None else None
+            if user_etage is not None and obj_etage is not None:
+                floor_diff = abs(int(obj_etage) - int(user_etage))
+            else:
+                floor_diff = 99
+
+            dt = d if math.isfinite(d) else float("inf")
+
+            return (
+                s_order,
+                native_order,
+                floor_diff,
+                dt,
+                -getattr(obj, "relevance_score", 0.0),
+                obj.id_objet or 0,
+            )
+
+        scored_results.sort(key=master_sort_key)
+
+        final_res = [item[0] for item in scored_results][:50]
+
+        # Log for verification (5 premiers résultats avec leur clé de tri)
+        for i, r in enumerate(final_res[:5]):
+            logger.info(
+                f"📍 [Rank {i}] {r.nom_model} "
+                f"(Type: {r.type_objet}, Status: {r.statut}, "
+                f"native: {getattr(r, 'native_rank', '-')}, "
+                f"dist: {getattr(r, 'distance_m', '-')})"
+            )
+
+        logger.info(f"🔍 [Search] '{raw_query}' returned {len(final_res)} results (Inclusive: {joined_fonc})")
+        return final_res
 
     def suggest(self, db: Session, query: str, limit: int = 8):
         query = (query or "").strip().lower()
@@ -469,19 +789,40 @@ class SmartSearchEngine:
             return []
 
         vocab = self.nlp.load_domain_vocabulary(db)
-        suggestions = []
 
-        for v in vocab:
+        # Les noms de salles servent au parsing de requête (« imprimante dans
+        # la salle de réunion ») mais N'ONT PAS leur place dans les suggestions
+        # de recherche : on cherche un ÉQUIPEMENT, pas une salle. On les
+        # exclut donc du dropdown.
+        from search.nlp_service import normalize_text
+        salle_names = {normalize_text(s) for s in self.nlp.load_available_salles(db) if s}
+        # On exclut aussi les fragments qui commencent par « salle » (ex.
+        # « salle de pause », « salle d'archives ») et le mot « salle » seul,
+        # pour que taper « salle » ne propose pas une liste de salles.
+        def is_room_label(v):
+            if not v:
+                return True
+            n = normalize_text(v)
+            if n in salle_names:
+                return True
+            if n == "salle" or n.startswith("salle "):
+                return True
+            return False
+
+        vocab_filtered = [v for v in vocab if not is_room_label(v)]
+
+        suggestions = []
+        for v in vocab_filtered:
             if v.startswith(query):
                 suggestions.append({"label": v, "score": 100})
             elif query in v:
                 suggestions.append({"label": v, "score": 80})
 
         from search.nlp_service import fuzz, process
-        best_match = process.extractOne(query, vocab, scorer=fuzz.WRatio, score_cutoff=70)
+        best_match = process.extractOne(query, vocab_filtered, scorer=fuzz.WRatio, score_cutoff=70)
         if best_match:
             suggestions.append({"label": best_match[0], "score": best_match[1]})
-        for v in vocab:
+        for v in vocab_filtered:
             score = fuzz.WRatio(query, v)
             if score >= 70 and not any(s["label"] == v for s in suggestions):
                 suggestions.append({"label": v, "score": score})

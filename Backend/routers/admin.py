@@ -3,9 +3,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func, cast, Date
 from datetime import datetime, timedelta
 from data.database import get_db
+from auth import get_current_admin
 from data.models import Objet, Utilisateur, Salle, Favori, Alerte
 
-router = APIRouter(prefix="/admin", tags=["Admin Dashboard"])
+# Toutes les routes du tableau de bord sont réservées à l'admin.
+router = APIRouter(prefix="/admin", tags=["Admin Dashboard"], dependencies=[Depends(get_current_admin)])
 
 @router.get("/dashboard-stats")
 def get_dashboard_stats(db: Session = Depends(get_db)):
@@ -86,6 +88,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
             "broken_count": broken_count,
             "quarantine_count": quarantine_count,
             "security_alerts_active": security_alerts_active,
+            "new_pending_count": db.query(Utilisateur).filter(Utilisateur.status == "pending", Utilisateur.vu_par_admin == False).count(),
         },
         "security": {
             "active_alerts": [
@@ -101,9 +104,18 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         },
         "details": {
             "users": [
-                {"id": u.id_utilisateur, "nom": u.nom, "prenom": u.prenom, "email": u.email} 
+                {
+                    "id": u.id_utilisateur, 
+                    "nom": u.nom, 
+                    "prenom": u.prenom, 
+                    "email": u.email, 
+                    "status": u.status, 
+                    "created_by_admin": u.created_by_admin,
+                    "vu_par_admin": u.vu_par_admin
+                } 
                 for u in all_users
             ],
+
             "equipments": [
                 {"id": o.id_objet, "marque": o.nom_marque, "modele": o.nom_model, "statut": o.statut, "mac": o.mac_adresse, "ip": o.ip_adress}
                 for o in all_objects
@@ -121,3 +133,10 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
             "popular_items": popular_items
         }
     }
+
+@router.post("/users/mark-seen")
+def mark_users_seen(db: Session = Depends(get_db)):
+    """Marque toutes les demandes en attente comme 'vues' par l'admin."""
+    db.query(Utilisateur).filter(Utilisateur.status == "pending", Utilisateur.vu_par_admin == False).update({"vu_par_admin": True})
+    db.commit()
+    return {"message": "Utilisateurs marqués comme vus"}

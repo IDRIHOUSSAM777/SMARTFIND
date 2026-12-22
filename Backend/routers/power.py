@@ -16,7 +16,11 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
-from wakeonlan import send_magic_packet
+try:
+    from wakeonlan import send_magic_packet
+except ImportError:
+    def send_magic_packet(*args, **kwargs):
+        print(f"⚠️ [STUB] wakeonlan non installé. Magic Packet ignoré pour {args}")
 
 import auth
 from data import models, schemas

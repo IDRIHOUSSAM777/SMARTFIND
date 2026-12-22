@@ -89,8 +89,32 @@ except FileNotFoundError:
     nlp_rules = {"TYPE_KEYWORDS": {}, "TYPE_INTENT_PATTERNS": {}, "NOISE_TERMS": []}
 
 TYPE_KEYWORDS = {k: set(v) for k, v in nlp_rules.get("TYPE_KEYWORDS", {}).items()}
+
+
+def _strip_accents_preserve_regex(pattern: str) -> str:
+    """
+    Strip Latin accents from a regex pattern without altering its
+    metacharacters. `normalize_text` is too aggressive (it lowercases AND
+    collapses spaces), so we only NFKD-decompose and drop combining marks.
+    Arabic text and regex syntax (`\\b`, `\\s`, `(...)?`, etc.) are untouched.
+
+    Rationale: intent patterns are matched against `normalize_text(query)`
+    which strips accents. A pattern like `\\bnumériser\\b` would never
+    fire because the query has `numeriser` (no accent). After stripping
+    accents from the pattern itself it becomes `\\bnumeriser\\b` and fires
+    correctly. Lowercasing is unnecessary because we compile with re.IGNORECASE.
+    """
+    if not pattern:
+        return pattern
+    stripped = "".join(
+        c for c in unicodedata.normalize("NFKD", pattern)
+        if not unicodedata.combining(c)
+    )
+    return stripped
+
+
 TYPE_INTENT_PATTERNS = {
-    k: [re.compile(pattern, re.IGNORECASE) for pattern in v]
+    k: [re.compile(_strip_accents_preserve_regex(pattern), re.IGNORECASE) for pattern in v]
     for k, v in nlp_rules.get("TYPE_INTENT_PATTERNS", {}).items()
 }
 NOISE_TERMS = set(nlp_rules.get("NOISE_TERMS", []))
@@ -103,9 +127,140 @@ STATUS_KEYWORDS = {
     "Panne": {"panne", "hs", "error", "critical", "broken", "down", "معطل", "عطل"},
 }
 
-REGEX_ROOM = re.compile(r"(?:salle|room|قاعة|غرفة)\s*([\w\-]+)", re.IGNORECASE)
+REGEX_ROOM = re.compile(
+    # Capture jusqu'à 4 mots après « salle / room / قاعة / غرفة ».
+    # On accepte les espaces et tirets et on s'arrête sur la ponctuation, un
+    # mot-clé d'étage, ou la fin de la chaîne. Permet de matcher des noms de
+    # salles multi-mots comme « salle de conférence », « salle d'accueil ».
+    r"(?:salle|salles|room|rooms|قاعة|غرفة)\s+([\w'\-]+(?:\s+[\w'\-]+){0,3}?)"
+    r"(?=\s*(?:[.,;!?]|au\s|du\s|de\s+l|\b(?:etage|étage|floor|niveau)\b|$))",
+    re.IGNORECASE,
+)
 REGEX_IP = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$")
 REGEX_MAC = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$")
+
+# ──────────────────────────────────────────────────────────────────
+# Extraction du numéro d'étage depuis le texte libre.
+# Couvre FR (étage 2, 1er étage, premier étage, deuxième, RDC, niveau 1),
+# EN (floor 2, 1st floor, first floor, ground floor) et AR (الطابق الأول
+# — basique). Retourne un int ou None.
+# ──────────────────────────────────────────────────────────────────
+
+# Ordinaux FR ↔ nombre (normalisé = sans accents grâce à normalize_text).
+_ORDINAL_WORDS_FR = {
+    "premier": 1, "premiere": 1,
+    "deuxieme": 2, "second": 2, "seconde": 2,
+    "troisieme": 3,
+    "quatrieme": 4,
+    "cinquieme": 5,
+    "sixieme": 6,
+    "septieme": 7,
+    "huitieme": 8,
+    "neuvieme": 9,
+    "dixieme": 10,
+    "onzieme": 11,
+    "douzieme": 12,
+}
+_ORDINAL_WORDS_EN = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+    "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
+    "ground": 0,
+}
+# Variantes orthographiques fréquentes du mot-clé « étage ». On accepte :
+#   - les formes correctes : etage, étage, niveau, floor, story
+#   - les plurielles : etages, floors
+#   - les fautes/abréviations très répandues : etge (pas de 'a'),
+#     ettage (double 't'), tage (sans 'e'), etag (sans 'e' final),
+#     flo / flor (sans 'o' ou pluriel court). C'est ce qui fait passer
+#     « imprmnt etge1 » (cas saisie rapide) à 1 au lieu de 0 résultat.
+_FLOOR_KW_VARIANTS = [
+    "etage", "etages", "étage", "étages",
+    "etag", "etags", "étag", "étags",
+    "etg", "etgs",                  # variante très courte (saisie expresse)
+    "etge", "etges", "étge",        # voyelle 'a' manquante
+    "ettage", "ettages",            # double 't'
+    "tage", "tages",                # 'e' initial manquant
+    "floor", "floors", "flor", "flors", "fl",
+    "story", "storey", "stories",
+    "niveau", "niveaux", "nivo", "nivos", "niv",
+    "طابق",
+]
+_FLOOR_KEYWORDS_RE = r"(?:" + "|".join(_FLOOR_KW_VARIANTS) + r")"
+
+_GROUND_FLOOR_RE = re.compile(
+    r"\b(?:rdc|r\.d\.c\.?|rez[\s\-]?de[\s\-]?chauss[ée]e|ground[\s\-]?floor|ground[\s\-]?level)\b",
+    re.IGNORECASE,
+)
+# Patterns compilés. `\s*` (pas `\s+`) tolère les formes collées comme
+# « etage1 » ou « etge1 ». La frontière `\b` après le chiffre + suffixe
+# optionnel évite les faux positifs sur « etage2500 » (digit suit).
+_FLOOR_AFTER_KW_RE = re.compile(
+    rf"\b{_FLOOR_KEYWORDS_RE}\s*(\d{{1,2}})(?:er|eme|ere|ème|ère|st|nd|rd|th)?\b",
+    re.IGNORECASE,
+)
+_FLOOR_BEFORE_KW_RE = re.compile(
+    rf"\b(\d{{1,2}})(?:er|eme|ere|ème|ère|st|nd|rd|th)?\s*{_FLOOR_KEYWORDS_RE}\b",
+    re.IGNORECASE,
+)
+
+
+def extract_floor_number(norm_query: str) -> Optional[int]:
+    """
+    Renvoie le numéro d'étage extrait de la requête, ou None.
+
+    Important : `norm_query` doit être déjà passé par `normalize_text` (donc
+    minuscules + sans accents). Les patterns ci-dessous sont écrits en
+    conséquence (ex : `etage` matche `étage` une fois normalisé).
+
+    Exemples couverts :
+        "etage 2"                    → 2
+        "étage 2"                    → 2
+        "1er étage" / "1er etage"    → 1
+        "2eme etage" / "2ème étage"  → 2
+        "premier étage"              → 1
+        "deuxième étage" / "second"  → 2
+        "first floor" / "1st floor"  → 1
+        "ground floor" / "rdc"       → 0
+        "niveau 3"                   → 3
+
+    Anti-faux-positifs :
+        "première salle"   → None  (pas étage)
+        "imprimante 2500"  → None  (pas étage)
+        "M404"             → None  (pas étage)
+    """
+    if not norm_query:
+        return None
+    n = normalize_text(norm_query)
+
+    # 1. Étage 0 explicite : "RDC", "rez-de-chaussée", "ground floor".
+    if _GROUND_FLOOR_RE.search(n):
+        return 0
+
+    # 2. Mot-clé d'étage SUIVI d'un nombre : "étage 2", "floor 3", "niveau 1".
+    m = _FLOOR_AFTER_KW_RE.search(n)
+    if m:
+        try:
+            return int(m.group(1))
+        except (TypeError, ValueError):
+            pass
+
+    # 3. Nombre + suffixe ordinal SUIVI du mot-clé : "1er étage", "2nd floor".
+    m = _FLOOR_BEFORE_KW_RE.search(n)
+    if m:
+        try:
+            return int(m.group(1))
+        except (TypeError, ValueError):
+            pass
+
+    # 4. Ordinal textuel SUIVI du mot-clé : "premier étage", "first floor".
+    for word, val in _ORDINAL_WORDS_FR.items():
+        if re.search(rf"\b{word}\s+{_FLOOR_KEYWORDS_RE}\b", n):
+            return val
+    for word, val in _ORDINAL_WORDS_EN.items():
+        if re.search(rf"\b{word}\s+{_FLOOR_KEYWORDS_RE}\b", n):
+            return val
+
+    return None
 
 REGEX_ARABIC = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
 
@@ -172,10 +327,48 @@ class NLPParser:
                 pass
 
         self.type_alias_to_canonical: Dict[str, str] = {}
+
+        def _register_alias(key: str, canonical: str) -> None:
+            """Enregistre un alias normalisé + ses variantes d'apostrophe.
+
+            Les utilisateurs tapent souvent les locutions avec apostrophe SANS
+            l'apostrophe (clavier mobile, saisie rapide) : « point d'acces »
+            devient « point dacces » ou « pointdacces ». On enregistre les
+            trois formes pour que l'inférence par sous-chaîne fonctionne dans
+            tous les cas (`alias in norm_query`).
+            """
+            k = normalize_text(key)
+            if not k:
+                return
+            self.type_alias_to_canonical.setdefault(k, canonical)
+            # Variante 1 : apostrophe → espace (puis espaces collapsés)
+            if "'" in k or "’" in k:
+                spaced = re.sub(r"[’']", " ", k)
+                spaced = re.sub(r"\s+", " ", spaced).strip()
+                if spaced and spaced != k:
+                    self.type_alias_to_canonical.setdefault(spaced, canonical)
+                # Variante 2 : apostrophe supprimée sans espace (d'acces → dacces)
+                no_apo = re.sub(r"[’']", "", k)
+                if no_apo and no_apo != k:
+                    self.type_alias_to_canonical.setdefault(no_apo, canonical)
+                # Variante 3 : pour les alias multi-mots avec apostrophe collée
+                # (« point d'acces » → « pointdacces »), on supprime aussi
+                # l'apostrophe ET l'espace adjacent pour matcher les saisies
+                # collées.
+                glued = re.sub(r"\s*[’']\s*", "", k)
+                if glued and glued != k:
+                    self.type_alias_to_canonical.setdefault(glued, canonical)
+            # Variante 4 : tirets → espaces (« wi-fi » ≡ « wi fi » ≡ « wifi »)
+            if "-" in k:
+                dashed_space = k.replace("-", " ")
+                dashed_glued = k.replace("-", "")
+                self.type_alias_to_canonical.setdefault(dashed_space, canonical)
+                self.type_alias_to_canonical.setdefault(dashed_glued, canonical)
+
         for canonical, aliases in TYPE_KEYWORDS.items():
-            self.type_alias_to_canonical[normalize_text(canonical)] = canonical
+            _register_alias(canonical, canonical)
             for alias in aliases:
-                self.type_alias_to_canonical[normalize_text(alias)] = canonical
+                _register_alias(alias, canonical)
 
         self.intent_patterns = TYPE_INTENT_PATTERNS
 
@@ -381,12 +574,30 @@ class NLPParser:
             if any(kw in norm_query for kw in kws) or any(kw in token_set for kw in kws):
                 filters["statut"] = status
                 break
-        
+
+        # ── Détection de l'étage dans le texte libre ──────────────────
+        # Doit tourner AVANT la salle parce que « salle 101 » ne doit pas
+        # capturer « 101 » comme un étage, et inversement « salle 1 au
+        # premier étage » doit isoler les deux signaux.
+        num_etage = extract_floor_number(norm_query)
+        if num_etage is not None:
+            filters["num_etage"] = num_etage
+            # Texte à exclure de la recherche plein-texte plus tard (on
+            # ne veut pas que « étage » pollue le ranking BM25).
+            filters["etage_text_raw"] = "etage"
+
         m_room = REGEX_ROOM.search(query)
-        if m_room and m_room.group(1): 
-            exact_salle = self.resolve_salle_name(m_room.group(1).strip(), avail_salles)
-            filters["salle_text"] = exact_salle
-            filters["salle_text_raw"] = m_room.group(0)
+        if m_room and m_room.group(1):
+            captured = m_room.group(1).strip()
+            exact_salle = self.resolve_salle_name(captured, avail_salles)
+            # FIX : `resolve_salle_name` renvoie "NON_EXISTENT_SALLE" quand
+            # aucun match n'est trouvé. Avant, on le stockait quand même
+            # comme `salle_text`, ce qui filtrait sur cette chaîne fictive
+            # et donnait 0 résultat. Désormais, on ignore et on laisse
+            # le fallback global tenter sa chance.
+            if exact_salle and exact_salle != "NON_EXISTENT_SALLE":
+                filters["salle_text"] = exact_salle
+                filters["salle_text_raw"] = m_room.group(0)
 
         cleaned_terms = clean_noise_terms(norm_tokens)
 
@@ -395,7 +606,7 @@ class NLPParser:
             if inferred_salle:
                 filters["salle_text"] = inferred_salle
                 filters["salle_text_raw"] = inferred_salle
-        
+
         inferred_type = self.infer_type_from_intent(norm_query, avail_types)
         if not inferred_type: inferred_type = self.infer_type_from_terms(cleaned_terms or norm_tokens, avail_types, norm_query)
         if inferred_type: filters["type_objet"] = inferred_type
@@ -434,14 +645,87 @@ class NLPParser:
         return base
 
     def is_safe_autocorrect(self, source: str, candidate: str, score: float) -> bool:
+        """
+        Décide si la correction `source → candidate` est sûre (≃ pas de
+        faux positif évident).
+
+        Règles :
+          - Longueur minimale : 3 caractères de chaque côté.
+          - Premier caractère identique — exception : très haute similarité
+            (≥ 92) avec longueurs proches, qui rattrape les fautes du tout
+            début (« mprimante » → « imprimante »).
+          - Score minimal et différence de longueur maximale dépendent de la
+            longueur du source.
+          - Cas spécial : saisie tronquée (`numeris` préfixe de `numeriseur`)
+            → accepté dès que le score est ≥ 80.
+          - **Garde-fou Levenshtein** : indépendamment du `score` agrégé
+            (qui peut être gonflé par Jaro-Winkler quand seuls les 1-2 premiers
+            caractères matchent), on exige un *ratio* (Levenshtein normalisé)
+            minimal. Sans cela, `organiser → ordinateur` passerait (JW=82
+            grâce au préfixe `or`) alors qu'ils n'ont que 53 % de caractères
+            en commun. Le seuil de ratio dépend de la longueur :
+              - ≥ 4 lettres : ratio ≥ 65
+              - ≥ 7 lettres : ratio ≥ 70
+            Le cas « saisie tronquée » (préfixe strict) est exempté.
+        """
         if not source or not candidate: return False
         if source == candidate: return True
-        if len(source) < 3 or len(candidate) < 3 or source[0] != candidate[0]: return False
+        if len(source) < 3 or len(candidate) < 3: return False
         len_diff = abs(len(source) - len(candidate))
+
+        # Garde-fou spécificité : si la source contient déjà le candidate
+        # comme sous-chaîne ET que la source est significativement plus
+        # longue (≥ 2 caractères en plus), l'utilisateur a tapé une forme
+        # PLUS SPÉCIFIQUE. Ne PAS la généraliser. Bloque :
+        #   « scanjet » → « scan »   (modèle HP, pas un scanner générique)
+        #   « laserjet » → « laser » (modèle HP, pas un type laser)
+        #   « visiotest » → « visio »
+        if candidate in source and len(source) >= len(candidate) + 2:
+            return False
+
+        # Saisie tronquée : exempté du contrôle Levenshtein.
+        # ATTENTION : la troncature est UNIDIRECTIONNELLE — seulement quand
+        # la SOURCE est un préfixe strict du CANDIDATE (utilisateur a tapé
+        # une forme incomplète, ex. « numeris » → « numeriseur »).
+        is_truncation = (
+            len(source) >= 4
+            and len(candidate) > len(source)
+            and candidate.startswith(source)
+        )
+        if is_truncation and score >= 80.0:
+            return True
+
+        # Première lettre identique normalement requise. Exception : faute
+        # de frappe sur l'initiale (`emprimante` → `imprimante`) — on
+        # accepte si le score est très élevé ET la longueur ~identique.
+        # Seuil 88 (au lieu de 92) pour rattraper les 1-char substitutions
+        # qui ont WRatio≈90.
+        if source[0] != candidate[0]:
+            if score < 88.0 or len_diff > 2:
+                return False
+
+        # Seuils de score agrégé selon longueur.
         if len(source) <= 3: min_score, max_diff = 88.0, 4
-        elif len(source) <= 6: min_score, max_diff = 80.0, 4
-        else: min_score, max_diff = 75.0, 5
+        elif len(source) <= 6: min_score, max_diff = 78.0, 4
+        else: min_score, max_diff = 72.0, 6
         if score < min_score or len_diff > max_diff: return False
+
+        # Garde-fou Levenshtein : doit aussi avoir une similarité brute
+        # raisonnable, pas seulement un préfixe partagé. Bloque
+        # `organiser → ordinateur`, `prefere → projecteur`, `pro → projo`, etc.
+        if not is_truncation:
+            try:
+                pure_ratio = float(fuzz.ratio(source, candidate))
+            except Exception:
+                pure_ratio = score
+            # Plus la source est courte, plus on exige de similarité brute :
+            # un mot de 3 caractères peut matcher par hasard avec partial_ratio.
+            if len(source) <= 4: ratio_min = 80.0
+            elif len(source) <= 6: ratio_min = 70.0
+            else: ratio_min = 70.0
+            if pure_ratio < ratio_min:
+                return False
+
         return True
 
     def autocorrect_terms(self, terms: List[str], vocabulary: List[str]) -> Tuple[List[str], Dict[str, str]]:
@@ -490,7 +774,21 @@ class NLPParser:
         return corrected, corrections
 
     def translate_to_canonical(self, term: str) -> Optional[str]:
-        """Retourne la forme canonique FR d'un terme quelle que soit sa langue (FR/EN/AR)."""
+        """Retourne la forme canonique FR d'un terme quelle que soit sa langue (FR/EN/AR).
+
+        Lookup direct d'abord, puis fuzzy match avec garde-fous :
+          - source de longueur ≥ 4 (en dessous, trop de faux positifs)
+          - candidat fuzzy au moins aussi long que source ÷ 1.5 (évite que
+            « dacces » matche « ac » via partial_ratio=100)
+          - même initiale (les fautes portent rarement sur la 1ʳᵉ lettre,
+            sauf cas extrême déjà géré par `is_safe_autocorrect`)
+          - score ≥ 90 (au lieu de 85) pour réduire les faux amis.
+
+        Sans ces gardes, WRatio amplifie le partial_ratio jusqu'à ~90 pour
+        un mot court substring du mot long, et on aurait par exemple
+        `translate_to_canonical("dacces") = "climatiseur"` (parce que « ac »
+        ⊂ « dacces ») — corruption silencieuse de la requête utilisateur.
+        """
         if not term:
             return None
         n = normalize_text(term)
@@ -498,11 +796,19 @@ class NLPParser:
             return None
         if n in self.multilingual_to_canonical:
             return self.multilingual_to_canonical[n]
-        # Fuzzy fallback across the multilingual vocabulary
+        # Fuzzy fallback — désactivé pour les chaînes trop courtes.
+        if len(n) < 4:
+            return None
         keys = list(self.multilingual_to_canonical.keys())
         if not keys:
             return None
-        best = process.extractOne(n, keys, scorer=fuzz.WRatio, score_cutoff=85)
+        # Filtre préalable : on ignore les candidats trop courts par rapport
+        # à la source pour éviter le piège partial_ratio « ac in dacces ».
+        min_len_candidate = max(3, int(len(n) / 1.5))
+        viable_keys = [k for k in keys if len(k) >= min_len_candidate and k[:1] == n[:1]]
+        if not viable_keys:
+            return None
+        best = process.extractOne(n, viable_keys, scorer=fuzz.WRatio, score_cutoff=90)
         if best:
             return self.multilingual_to_canonical.get(best[0])
         return None

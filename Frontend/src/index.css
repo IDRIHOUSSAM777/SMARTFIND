@@ -148,6 +148,12 @@ a {
   50% { box-shadow: 0 0 0 2px var(--surface, #fff), 0 0 0 6px rgba(225, 29, 72, 0); }
 }
 
+/* Pastille « demandes d'inscription en attente » dans la sidebar admin */
+@keyframes admin-badge-pulse {
+  0%, 100% { box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45), 0 0 0 0 rgba(239, 68, 68, 0.55); }
+  50%      { box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45), 0 0 0 8px rgba(239, 68, 68, 0); }
+}
+
 .userbox {
   display: flex;
   align-items: center;
@@ -1474,25 +1480,28 @@ a {
 
 /* ── GLASSMORPHISM MAP CONTAINER ── */
 .cad-map-glass {
-  background: rgba(255, 255, 255, 0.75) !important;
-  backdrop-filter: blur(16px) saturate(1.6);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  border: 1px solid rgba(255, 255, 255, 0.5) !important;
-  box-shadow:
-    0 8px 32px rgba(15, 23, 42, 0.08),
-    0 2px 8px rgba(15, 23, 42, 0.04) !important;
+  background: rgba(255, 255, 255, 0.6) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.4) !important;
+  box-shadow: 
+    0 20px 50px rgba(0, 0, 0, 0.05),
+    0 4px 12px rgba(0, 0, 0, 0.03) !important;
+  border-radius: 24px !important;
+  overflow: hidden;
 }
 
 /* ── GLASSMORPHISM SIDEBAR ── */
 .cad-sidebar-glass {
-  background: rgba(255, 255, 255, 0.8) !important;
-  backdrop-filter: blur(20px) saturate(1.8);
-  -webkit-backdrop-filter: blur(20px) saturate(1.8);
-  border: 1px solid rgba(255, 255, 255, 0.55) !important;
-  box-shadow:
-    0 12px 40px rgba(15, 23, 42, 0.1),
-    0 4px 12px rgba(15, 23, 42, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+  background: rgba(255, 255, 255, 0.7) !important;
+  backdrop-filter: blur(25px) saturate(160%);
+  -webkit-backdrop-filter: blur(25px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.5) !important;
+  box-shadow: 
+    -10px 0 30px rgba(0, 0, 0, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5) !important;
+  border-top-left-radius: 24px !important;
+  border-bottom-left-radius: 24px !important;
 }
 
 /* ── STATS BAR ── */
@@ -1537,14 +1546,12 @@ a {
 
 /* ── PIN STYLES ── */
 .cad-pin-main {
-  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transform-origin: center bottom;
-  transform-box: fill-box;
+  transition: filter 0.2s ease-out;
 }
 
 .cad-pin:hover .cad-pin-main,
 .cad-pin-hover .cad-pin-main {
-  transform: scale(1.15);
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35)) brightness(1.08);
 }
 
 /* ── FAULT PULSE ANIMATIONS ── */
@@ -1665,7 +1672,29 @@ a {
 .cad-header-top {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+}
+
+.cad-category-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--primary);
+  opacity: 0.8;
+}
+
+.cad-status-line {
+  margin-top: 4px;
+}
+
+@keyframes slide-in-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* ── DETAIL CARD ── */
@@ -1784,6 +1813,56 @@ a {
   font-weight: 700;
   white-space: nowrap;
   letter-spacing: 0.3px;
+}
+
+/* ── EQUIPMENT ACTION CARD (Actionner l'équipement) ── */
+.equip-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: linear-gradient(135deg, rgba(30, 99, 255, 0.06), rgba(30, 99, 255, 0.02));
+  border: 1px solid rgba(30, 99, 255, 0.15);
+}
+
+.equip-action-card-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.equip-action-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 28px;
+  border-radius: 14px;
+  border: none;
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  box-shadow: 0 6px 14px rgba(30, 99, 255, 0.28);
+  align-self: flex-start;
+}
+
+.equip-action-cta:hover {
+  background: var(--primary-700);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(30, 99, 255, 0.36);
+}
+
+.equip-action-cta:active {
+  transform: translateY(0);
+  box-shadow: 0 4px 10px rgba(30, 99, 255, 0.24);
+}
+
+.equip-action-cta i {
+  font-size: 1.05rem;
 }
 
 /* ── BUTTONS ── */
@@ -2427,16 +2506,21 @@ a {
 }
 
 :root.dark {
-  --bg: #0a1120;
-  --surface: #101a30;
-  --surface-2: #15223d;
-  --border: #23385d;
-  --text: #e9efff;
-  --muted: #a6b5d2;
-  --primary: #3f7cff;
-  --primary-700: #2f64d6;
-  --primary-50: rgba(63, 124, 255, 0.18);
-  --shadow: 0 12px 26px rgba(2, 8, 23, 0.45);
+  /* Palette neutre type Linear/Vercel — moins saturée, plus pro */
+  --bg: #0b0f17;
+  --surface: #131826;
+  --surface-2: #1a2233;
+  --border: #2a3450;
+  --text: #ffffff;            /* blanc franc pour lisibilité maximale */
+  --muted: #c8d3e6;           /* gris clair lisible (au lieu de gris bleuté foncé) */
+  --primary: #5b8cff;
+  --primary-700: #3e6cdb;
+  --primary-50: rgba(91, 140, 255, 0.16);
+  --shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --success: #34d399;
+  color-scheme: dark;
 }
 
 .dark body {
@@ -3280,7 +3364,7 @@ a {
 
 .carte-map-wrapper {
   position: absolute;
-  inset: 40px;
+  inset: 12px;
   background: transparent;
   border-radius: 0;
   overflow: visible;
@@ -4202,4 +4286,1932 @@ a {
     bottom: 72px;
   }
 }
+
+/* ==========================================================================
+   DARK MODE — refonte professionnelle
+   Surcouche au-dessus des règles existantes : harmonise toutes les pages
+   (Inventory, Equipment, EditEquipment, Admin, Carte, Search, Tableau de bord)
+   en neutralisant les couleurs hardcodées des inline-styles React.
+   ========================================================================== */
+
+/* --- Texte global ------------------------------------------------------- */
+.dark body,
+.dark .container,
+.dark main,
+.dark section,
+.dark article,
+.dark p,
+.dark span:not(.badge):not(.chip):not(.pill),
+.dark div,
+.dark label,
+.dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 {
+  color: var(--text);
+}
+
+.dark .subtitle,
+.dark small,
+.dark .muted,
+.dark figcaption {
+  color: var(--muted);
+}
+
+/* --- Surfaces : neutralise background:white / #fff / #f8fafc inline ----- */
+.dark [style*="background: white"],
+.dark [style*="background:#fff"],
+.dark [style*="background: #fff"],
+.dark [style*="background-color: white"],
+.dark [style*="background-color:#fff"],
+.dark [style*="background-color: #fff"],
+.dark [style*="background: #ffffff"],
+.dark [style*="background-color: #ffffff"] {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+}
+
+.dark [style*="background: rgb(248, 250, 252)"],   /* #f8fafc */
+.dark [style*="background-color: rgb(248, 250, 252)"],
+.dark [style*="background: rgb(241, 245, 249)"],   /* #f1f5f9 */
+.dark [style*="background: rgb(249, 250, 251)"],   /* #f9fafb */
+.dark [style*="background: rgb(243, 244, 246)"],   /* #f3f4f6 */
+.dark [style*="background: rgb(238, 244, 255)"],   /* #eef4ff (primary-50 light) */
+.dark [style*="background: rgb(239, 246, 255)"],   /* #eff6ff */
+.dark [style*="background: rgb(238, 242, 255)"]    /* #eef2ff */ {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+}
+
+/* --- Texte inline gris-clair → muted en dark ---------------------------
+   IMPORTANT : React sérialise `color: '#1f2937'` en `rgb(31, 41, 55)`
+   dans le DOM rendu. Donc on doit matcher la forme rgb() — pas le hex.
+   ----------------------------------------------------------------------- */
+.dark [style*="rgb(31, 41, 55)"],     /* #1f2937 */
+.dark [style*="rgb(17, 24, 39)"],     /* #111827 */
+.dark [style*="rgb(15, 23, 42)"],     /* #0f172a */
+.dark [style*="rgb(11, 18, 32)"],     /* #0b1220 */
+.dark [style*="rgb(31,41,55)"],
+.dark [style*="rgb(17,24,39)"],
+.dark [style*="rgb(15,23,42)"] {
+  color: var(--text) !important;
+}
+
+.dark [style*="rgb(107, 114, 128)"],  /* #6b7280 */
+.dark [style*="rgb(100, 116, 139)"],  /* #64748b */
+.dark [style*="rgb(148, 163, 184)"],  /* #94a3b8 */
+.dark [style*="rgb(71, 85, 105)"],    /* #475569 */
+.dark [style*="rgb(75, 85, 99)"],     /* #4b5563 */
+.dark [style*="rgb(156, 163, 175)"],  /* #9ca3af */
+.dark [style*="rgb(203, 213, 225)"],  /* #cbd5e1 */
+.dark [style*="rgb(229, 231, 235)"],  /* #e5e7eb */
+.dark [style*="rgb(107,114,128)"],
+.dark [style*="rgb(100,116,139)"],
+.dark [style*="rgb(148,163,184)"] {
+  color: var(--muted) !important;
+}
+
+/* --- Override universel : sécurité de fond ------------------------------
+   Pour TOUT élément texte hors badge/chip/bouton coloré, on force au moins
+   `--muted`. Les éléments qui DOIVENT rester dim (sub-titles intentionnels)
+   restent gérés par leur classe (.subtitle, .muted) qui pointe sur --muted
+   (déjà clair maintenant).
+   ----------------------------------------------------------------------- */
+.dark .card p,
+.dark .card h1, .dark .card h2, .dark .card h3, .dark .card h4, .dark .card h5,
+.dark .card div:not(.badge):not(.chip):not(.pill):not([class*="status"]),
+.dark .card span:not(.badge):not(.chip):not(.pill),
+.dark section p,
+.dark section h1, .dark section h2, .dark section h3, .dark section h4, .dark section h5,
+.dark section span:not(.badge):not(.chip):not(.pill),
+.dark .modal p,
+.dark .modal h1, .dark .modal h2, .dark .modal h3, .dark .modal h4, .dark .modal h5 {
+  color: var(--text) !important;
+}
+
+/* Préserve la sémantique colorée : les couleurs status (vert/rouge/jaune)
+   et la couleur primary doivent rester visibles. Ces sélecteurs annulent
+   le override universel ci-dessus quand l'inline-style cible une de ces
+   couleurs sémantiques. */
+.dark [style*="rgb(5, 150, 105)"],    /* #059669 vert */
+.dark [style*="rgb(22, 101, 52)"],    /* #166534 */
+.dark [style*="rgb(22, 163, 74)"],    /* #16a34a */
+.dark [style*="rgb(6, 95, 70)"]       /* #065f46 */ {
+  color: #6ee7b7 !important;
+}
+.dark [style*="rgb(220, 38, 38)"],    /* #dc2626 rouge */
+.dark [style*="rgb(185, 28, 28)"],    /* #b91c1c */
+.dark [style*="rgb(153, 27, 27)"],    /* #991b1b */
+.dark [style*="rgb(239, 68, 68)"]     /* #ef4444 */ {
+  color: #fca5a5 !important;
+}
+.dark [style*="rgb(217, 119, 6)"],    /* #d97706 ambre */
+.dark [style*="rgb(146, 64, 14)"],    /* #92400e */
+.dark [style*="rgb(245, 158, 11)"],   /* #f59e0b */
+.dark [style*="rgb(180, 83, 9)"]      /* #b45309 */ {
+  color: #fcd34d !important;
+}
+.dark [style*="rgb(37, 99, 235)"],    /* #2563eb bleu */
+.dark [style*="rgb(59, 130, 246)"],   /* #3b82f6 */
+.dark [style*="rgb(30, 64, 175)"],    /* #1e40af */
+.dark [style*="rgb(79, 70, 229)"],    /* #4f46e5 */
+.dark [style*="rgb(124, 58, 237)"]    /* #7c3aed violet */ {
+  color: var(--primary) !important;
+}
+
+/* --- Bordures gris-clair inline → border en dark ----------------------- */
+.dark [style*="border: 1px solid #e5e7eb"],
+.dark [style*="border: 1px solid #e2e8f0"],
+.dark [style*="border: 1px solid #f1f5f9"],
+.dark [style*="border: 2px dashed #cbd5e1"],
+.dark [style*="border: 1px solid #cbd5e1"],
+.dark [style*="borderBottom: '1px solid #e5e7eb'"],
+.dark [style*="borderTop: '1px solid #e5e7eb'"] {
+  border-color: var(--border) !important;
+}
+
+/* --- Cartes / panneaux génériques -------------------------------------- */
+.dark .card,
+.dark .panel,
+.dark .section,
+.dark .modal,
+.dark .modal-body,
+.dark .modal-head,
+.dark .modal-foot {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+
+.dark .modal-head,
+.dark .modal-foot {
+  border-color: var(--border);
+}
+
+/* --- Inputs / selects / textarea / file-input -------------------------- */
+.dark input,
+.dark select,
+.dark textarea,
+.dark .input,
+.dark .select {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  color-scheme: dark;
+}
+
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.dark input:focus,
+.dark select:focus,
+.dark textarea:focus,
+.dark .input:focus {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 3px var(--primary-50) !important;
+  outline: none;
+}
+
+.dark input[type="file"] {
+  background: transparent !important;
+  color: var(--muted) !important;
+}
+.dark input[type="file"]::file-selector-button {
+  background: var(--primary-50);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 12px;
+  margin-right: 10px;
+  cursor: pointer;
+}
+
+/* --- Boutons : préserve les boutons primaires colorés ------------------ */
+.dark button:not(.btn-primary):not(.btn-danger):not([class*="primary"]):not([style*="background: var(--primary)"]):not([style*="background:#2563eb"]):not([style*="background: #2563eb"]) {
+  color: inherit;
+}
+
+.dark .btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.dark .btn:hover {
+  background: var(--primary-50);
+  border-color: var(--primary);
+}
+
+.dark .btn-primary,
+.dark [style*="background: var(--primary)"] {
+  background: var(--primary) !important;
+  color: white !important;
+  border-color: var(--primary) !important;
+}
+
+.dark .btn-primary:hover {
+  background: var(--primary-700) !important;
+  border-color: var(--primary-700) !important;
+}
+
+.dark .icon-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.dark .icon-btn:hover {
+  background: var(--primary-50);
+  color: var(--primary);
+}
+
+/* --- Tables ------------------------------------------------------------- */
+.dark table {
+  color: var(--text);
+}
+.dark thead,
+.dark th {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-color: var(--border);
+}
+.dark td,
+.dark tr {
+  border-color: var(--border);
+}
+.dark tbody tr:hover {
+  background: var(--primary-50);
+}
+
+/* --- Liens -------------------------------------------------------------- */
+.dark a {
+  color: var(--primary);
+}
+.dark a:hover {
+  color: var(--primary-700);
+  filter: brightness(1.15);
+}
+
+/* --- Status chips : assure contraste suffisant ------------------------- */
+.dark .chip,
+.dark .badge,
+.dark .pill {
+  border: 1px solid transparent;
+}
+.dark .chip-done,
+.dark .badge.ok {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.3);
+}
+.dark .chip-busy,
+.dark .badge.busy,
+.dark .badge.danger {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.32);
+}
+.dark .chip-progress,
+.dark .badge.warning {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.3);
+}
+
+/* --- Alertes / banners colorés inline (rgb form) ----------------------- */
+.dark [style*="background: rgb(254, 226, 226)"],   /* #fee2e2 rouge clair */
+.dark [style*="background-color: rgb(254, 226, 226)"] {
+  background: rgba(248, 113, 113, 0.14) !important;
+  color: #fca5a5 !important;
+}
+.dark [style*="background: rgb(209, 250, 229)"],   /* #d1fae5 vert clair */
+.dark [style*="background-color: rgb(209, 250, 229)"] {
+  background: rgba(52, 211, 153, 0.14) !important;
+  color: #6ee7b7 !important;
+}
+.dark [style*="background: rgb(219, 234, 254)"],   /* #dbeafe bleu clair */
+.dark [style*="background-color: rgb(219, 234, 254)"] {
+  background: var(--primary-50) !important;
+  color: var(--text) !important;
+}
+.dark [style*="background: rgb(254, 249, 195)"],   /* #fef9c3 jaune clair */
+.dark [style*="background-color: rgb(254, 249, 195)"] {
+  background: rgba(251, 191, 36, 0.16) !important;
+}
+.dark [style*="background: rgb(254, 243, 199)"],   /* #fef3c7 ambre */
+.dark [style*="background-color: rgb(254, 243, 199)"] {
+  background: rgba(251, 191, 36, 0.16) !important;
+  color: #fcd34d !important;
+}
+
+/* --- Modal backdrop : plus opaque en dark ------------------------------ */
+.dark .modal-backdrop {
+  background: rgba(0, 0, 0, 0.72) !important;
+  backdrop-filter: blur(6px);
+}
+
+/* --- Datalist (filtres avec autocompletion) ---------------------------- */
+.dark datalist {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* --- Carte interactive (Carte.jsx) — fond du plan ---------------------- */
+.dark [style*="backgroundImage: 'url(\"https://www.transparenttextures.com/patterns/cubes.png\")'"] {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
+/* --- Scrollbars (cosmétique) ------------------------------------------ */
+.dark ::-webkit-scrollbar { width: 10px; height: 10px; }
+.dark ::-webkit-scrollbar-track { background: var(--bg); }
+.dark ::-webkit-scrollbar-thumb {
+  background: var(--surface-2);
+  border-radius: 6px;
+  border: 2px solid var(--bg);
+}
+.dark ::-webkit-scrollbar-thumb:hover { background: var(--border); }
+
+/* --- Sélection de texte ------------------------------------------------ */
+.dark ::selection {
+  background: var(--primary-50);
+  color: var(--text);
+}
+
+/* --- Spécifique : pages avec fond dégradé (Login, Signup) -------------- */
+.dark .auth-page,
+.dark .login-page,
+.dark .signup-page {
+  background: var(--bg);
+}
+
+/* --- Cartes d'équipement (Search, Inventory, Carte) -------------------- */
+.dark .equip-card,
+.dark .equip-item,
+.dark .result-card,
+.dark article.card {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+.dark .equip-card:hover,
+.dark .result-card:hover {
+  background: var(--surface-2);
+}
+
+/* --- Tableau de bord : Recharts text labels --------------------------- */
+.dark .recharts-text,
+.dark .recharts-cartesian-axis-tick-value,
+.dark .recharts-legend-item-text {
+  fill: var(--muted) !important;
+  color: var(--muted) !important;
+}
+.dark .recharts-cartesian-grid-horizontal line,
+.dark .recharts-cartesian-grid-vertical line {
+  stroke: var(--border) !important;
+}
+.dark .recharts-tooltip-wrapper .recharts-default-tooltip {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text) !important;
+}
+
+/* --- Hover effects génériques sur listes ------------------------------ */
+.dark [style*="hover"]:hover,
+.dark .list-row:hover {
+  background: var(--surface-2);
+}
+
+/* --- Inputs en lecture seule (textes affichés comme info) ------------- */
+.dark input:disabled,
+.dark select:disabled,
+.dark textarea:disabled {
+  background: var(--bg) !important;
+  color: var(--muted) !important;
+  cursor: not-allowed;
+}
+
+/* --- Page Carte (plan interactif) ------------------------------------- */
+.dark .carte-controls {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--shadow);
+}
+.dark .carte-controls label {
+  color: var(--text) !important;
+}
+.dark .carte-controls .input-field {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+
+.dark .carte-map-container,
+.dark .cad-map-glass {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--shadow) !important;
+}
+
+/* --- Plan SVG : repeint le blueprint en sombre pro -------------------- */
+.dark .cad-floor-svg rect[fill="#f8fafc"],
+.dark .cad-floor-svg rect[fill="#f8f9fb"] {
+  fill: #0f172a !important;            /* fond plan : bleu-noir profond */
+}
+/* Murs périmétriques + cloisons + lignes ports/ouvertures.
+   Couvre les anciennes valeurs (#1e293b, #0f172a) ET la nouvelle palette
+   utilisée par le composant partagé FloorPlanMap (#334155). */
+.dark .cad-floor-svg [stroke="#1e293b"],
+.dark .cad-floor-svg [stroke="#334155"] {
+  stroke: #cbd5e1 !important;          /* murs gris clair en dark mode */
+}
+.dark .cad-floor-svg [stroke="#0f172a"] {
+  stroke: #1e293b !important;          /* contour building */
+}
+.dark .cad-floor-svg [stroke="#4a5568"] {
+  stroke: rgba(203, 213, 225, 0.5) !important;  /* arcs de portes */
+}
+.dark .cad-floor-svg [stroke="#f8fafc"],
+.dark .cad-floor-svg [stroke="#f8f9fb"] {
+  stroke: #0f172a !important;          /* gap entre murs aux portes */
+}
+/* Texte des labels de salles + chips numéro */
+.dark .cad-floor-svg text[fill="#1e293b"],
+.dark .cad-floor-svg text[fill="#334155"] {
+  fill: #f1f5f9 !important;
+}
+.dark .cad-floor-svg text[fill="#475569"],
+.dark .cad-floor-svg text[fill="#64748b"] {
+  fill: #94a3b8 !important;            /* labels couloir */
+}
+/* Badge nb d'objets : rectangle gris foncé + texte blanc */
+.dark .cad-floor-svg rect[fill="#334155"] {
+  fill: var(--primary) !important;
+  opacity: 1 !important;
+}
+/* Tint subtle des salles (rgba avec stroke none) */
+.dark .cad-floor-svg rect[fill="rgba(100,130,180,0.025)"] {
+  fill: rgba(91, 140, 255, 0.05) !important;
+}
+.dark .cad-floor-svg rect[fill="rgba(100,130,180,0.035)"] {
+  fill: rgba(91, 140, 255, 0.08) !important;
+}
+.dark .cad-floor-svg rect[fill="rgba(37,99,235,0.15)"] {
+  fill: rgba(91, 140, 255, 0.28) !important;
+}
+.dark .cad-floor-svg .cad-legend-bg {
+  fill: rgba(30, 99, 255, 0.05) !important;
+  stroke: rgba(30, 99, 255, 0.2) !important;
+}
+/* Remplissages d'ambiance des salles : très subtil bleu primary */
+.dark .cad-floor-svg .cad-room-rect[fill="rgba(255, 255, 255, 0.4)"] {
+  fill: rgba(30, 99, 255, 0.04) !important;
+}
+.dark .cad-floor-svg .cad-room-rect[fill="rgba(30, 99, 255, 0.08)"] {
+  fill: rgba(30, 99, 255, 0.15) !important;
+}
+/* Grille de points : remplacer le gris clair par un primary doux */
+.dark .cad-floor-svg circle[fill="#b0bac9"] {
+  fill: rgba(30, 99, 255, 0.3) !important;
+}
+/* Chips de salle (badges numéro en haut à droite des salles) */
+.dark .cad-floor-svg rect[fill="#0f172a"] {
+  fill: var(--primary) !important;
+}
+/* Tooltip survol pin */
+.dark .cad-floor-svg [fill="rgba(15, 23, 42, 0.95)"] {
+  fill: var(--primary) !important;
+}
+
+.dark .cad-sidebar-glass,
+.dark .carte-sidebar {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: var(--shadow) !important;
+}
+
+.dark .carte-sidebar-empty,
+.dark .carte-sidebar-empty p {
+  color: var(--text) !important;
+}
+.dark .carte-sidebar-empty h4 {
+  color: var(--text) !important;
+}
+.dark .carte-sidebar-empty i {
+  color: var(--primary) !important;
+  opacity: 0.55;
+}
+
+.dark .carte-title,
+.dark .carte-subtitle {
+  color: var(--text) !important;
+}
+.dark .carte-subtitle {
+  color: var(--muted) !important;
+}
+
+.dark .carte-sidebar-header h3,
+.dark .carte-sidebar-body,
+.dark .carte-sidebar-body p,
+.dark .carte-sidebar-body span,
+.dark .carte-sidebar-body div {
+  color: var(--text) !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Carte sidebar — detail rows (TYPE / MARQUE / SALLE / ÉTAT)
+   En clair la carte est blanc translucide ; en sombre on remet
+   surface + bordure variables pour éviter le bloc gris pâle.
+   ───────────────────────────────────────────────────────────────── */
+.dark .cad-detail-card {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+}
+.dark .carte-detail-row {
+  border-bottom-color: var(--border) !important;
+}
+.dark .cad-detail-icon {
+  background: var(--surface) !important;
+  color: var(--muted) !important;
+  box-shadow: none !important;
+  border: 1px solid var(--border);
+}
+.dark .carte-detail-label {
+  color: var(--muted) !important;
+}
+.dark .carte-detail-value {
+  color: var(--text) !important;
+}
+.dark .carte-room-equip-item {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+}
+.dark .carte-room-equip-item:hover {
+  background: var(--primary-50) !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Page Alertes — empty state + cartes d'alerte
+   ───────────────────────────────────────────────────────────────── */
+.alert-empty-state {
+  padding: 40px;
+  text-align: center;
+  background: #f0fdf4;
+  border-radius: 12px;
+  border: 1px solid #bbf7d0;
+}
+.alert-empty-icon {
+  font-size: 36px;
+  color: #16a34a;
+  margin-bottom: 12px;
+}
+.alert-empty-text {
+  font-size: 15px;
+  font-weight: 700;
+  color: #166534;
+  margin: 0;
+}
+.dark .alert-empty-state {
+  background: rgba(52, 211, 153, 0.10);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.dark .alert-empty-icon {
+  color: var(--success);
+}
+.dark .alert-empty-text {
+  color: var(--success);
+}
+
+.alert-row {
+  position: relative;
+  padding: 16px 20px;
+  background: #ffffff;
+  border: 1px solid #fee2e2;
+  border-radius: 12px;
+  transition: all 0.2s;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.alert-row.is-selected {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.15);
+}
+.alert-row-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #dc2626;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.alert-row-title {
+  font-weight: 700;
+  color: #111827;
+  font-size: 15px;
+}
+.alert-row-message {
+  font-size: 14px;
+  color: #4b5563;
+  margin-bottom: 2px;
+}
+.alert-row-meta {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.alert-niveau {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.alert-niveau-critical { background: #fee2e2; color: #991b1b; }
+.alert-niveau-warning  { background: #fef3c7; color: #92400e; }
+.alert-niveau-info     { background: #dbeafe; color: #1e40af; }
+
+.dark .alert-row {
+  background: var(--surface);
+  border-color: rgba(248, 113, 113, 0.30);
+  box-shadow: none;
+}
+.dark .alert-row.is-selected {
+  background: rgba(248, 113, 113, 0.08);
+  border-color: rgba(248, 113, 113, 0.55);
+  box-shadow: 0 4px 12px rgba(248, 113, 113, 0.12);
+}
+.dark .alert-row-icon {
+  background: rgba(248, 113, 113, 0.15);
+  color: var(--danger);
+}
+.dark .alert-row-title { color: var(--text); }
+.dark .alert-row-message { color: var(--muted); }
+.dark .alert-row-meta { color: var(--muted); opacity: 0.85; }
+.dark .alert-niveau-critical { background: rgba(248, 113, 113, 0.18); color: #fca5a5; }
+.dark .alert-niveau-warning  { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+.dark .alert-niveau-info     { background: rgba(91, 140, 255, 0.20); color: #93c5fd; }
+
+/* ─────────────────────────────────────────────────────────────────
+   DARK MODE — Admin pages & forms (Ajouter/Modifier équipement,
+   Console de supervision). Beaucoup de styles inline en clair :
+   on les rattrape ici via des sélecteurs ciblant la `section.admin`
+   et le wrapper du dashboard.
+   ───────────────────────────────────────────────────────────────── */
+
+/* --- Carte de section (Ajouter / Modifier équipement) --- */
+.dark section.admin,
+.dark .card.admin {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+}
+.dark section.admin h1,
+.dark section.admin h2,
+.dark section.admin h3,
+.dark section.admin h4,
+.dark section.admin .section-title,
+.dark section.admin .subtitle,
+.dark section.admin label,
+.dark section.admin p {
+  color: var(--text) !important;
+}
+.dark section.admin h3 {
+  border-bottom-color: var(--border) !important;
+}
+/* Inputs dans les formulaires admin */
+.dark section.admin .input,
+.dark section.admin select.input,
+.dark section.admin textarea.input {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+.dark section.admin .input::placeholder,
+.dark section.admin textarea.input::placeholder {
+  color: var(--muted) !important;
+  opacity: 0.7;
+}
+/* Conteneur du plan 2D dans Ajouter/Modifier */
+.dark section.admin > form > div > div[style*="background: rgb(248, 250, 252)"],
+.dark section.admin div[style*="backgroundColor: rgb(248, 250, 252)"],
+.dark section.admin div[style*="background:#f8fafc"],
+.dark section.admin div[style*="background: #f8fafc"] {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+}
+/* Pills/chips de fonctionnalités cliquables (mode non-sélectionné) */
+.dark section.admin button[style*="background: white"],
+.dark section.admin button[style*="background:white"],
+.dark section.admin button[style*="background: rgb(255, 255, 255)"] {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+/* Bandeau vert "Emplacement capturé" — on adoucit en dark */
+.dark section.admin div[style*="background: rgb(209, 250, 229)"],
+.dark section.admin div[style*="background:#d1fae5"] {
+  background: rgba(34, 197, 94, 0.16) !important;
+  color: #86efac !important;
+}
+
+/* --- Console de supervision (AdminDashboard.jsx) ---
+   La page utilise beaucoup de styles inline blancs ; on cible via des
+   wrappers + des couleurs typiques rgb(255, 255, 255) / #ffffff. */
+.dark .container > section[style*="background: rgb(255, 255, 255)"],
+.dark .container > section[style*="background:#ffffff"],
+.dark .container > section[style*="background: #ffffff"],
+.dark div[style*="background: rgb(255, 255, 255)"][style*="border-radius"],
+.dark div[style*="background:#fff"][style*="border-radius"],
+.dark div[style*="background: white"][style*="border-radius"] {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+}
+/* Texte sombre "couleur Tailwind" forcé en clair */
+.dark div[style*="color: rgb(15, 23, 42)"],
+.dark div[style*="color: rgb(30, 41, 59)"],
+.dark p[style*="color: rgb(15, 23, 42)"],
+.dark p[style*="color: rgb(30, 41, 59)"],
+.dark span[style*="color: rgb(15, 23, 42)"],
+.dark span[style*="color: rgb(30, 41, 59)"],
+.dark h1[style*="color: rgb(15, 23, 42)"],
+.dark h2[style*="color: rgb(15, 23, 42)"],
+.dark h3[style*="color: rgb(15, 23, 42)"],
+.dark h4[style*="color: rgb(15, 23, 42)"],
+.dark th[style*="color: rgb(100, 116, 139)"],
+.dark td[style*="color: rgb(15, 23, 42)"],
+.dark td[style*="color: rgb(71, 85, 105)"] {
+  color: var(--text) !important;
+}
+/* Sous-fonds gris très clair (#f8fafc, #f1f5f9) → surface-2 */
+.dark div[style*="background: rgb(248, 250, 252)"],
+.dark div[style*="background:#f8fafc"],
+.dark div[style*="background: #f8fafc"],
+.dark div[style*="background: rgb(241, 245, 249)"],
+.dark div[style*="background:#f1f5f9"],
+.dark div[style*="background: #f1f5f9"],
+.dark span[style*="background: rgb(248, 250, 252)"],
+.dark span[style*="background:#f8fafc"] {
+  background: var(--surface-2) !important;
+  color: var(--text);
+  border-color: var(--border) !important;
+}
+/* Bordures claires (#e2e8f0 / #f1f5f9) */
+.dark div[style*="border: 1px solid rgb(226, 232, 240)"],
+.dark div[style*="border:1px solid #e2e8f0"],
+.dark div[style*="border: 1px solid #e2e8f0"],
+.dark div[style*="border-bottom: 1px solid rgb(241, 245, 249)"],
+.dark tr[style*="border-bottom: 1px solid rgb(241, 245, 249)"] {
+  border-color: var(--border) !important;
+}
+/* Tables : en-tête + lignes */
+.dark table thead tr {
+  border-bottom-color: var(--border) !important;
+}
+.dark table thead th {
+  color: var(--muted) !important;
+}
+.dark table tbody tr {
+  border-bottom-color: var(--border) !important;
+}
+.dark table tbody td {
+  color: var(--text);
+}
+/* Badges colorés (Disponible/Occupé/Panne) — fonds clairs trop pales en dark */
+.dark span[style*="background: rgb(220, 252, 231)"] {  /* dcfce7 — vert clair */
+  background: rgba(34, 197, 94, 0.18) !important;
+  color: #86efac !important;
+}
+.dark span[style*="background: rgb(254, 226, 226)"] {  /* fee2e2 — rouge clair */
+  background: rgba(239, 68, 68, 0.18) !important;
+  color: #fca5a5 !important;
+}
+.dark span[style*="background: rgb(254, 249, 195)"] {  /* fef9c3 — jaune clair */
+  background: rgba(251, 191, 36, 0.18) !important;
+  color: #fcd34d !important;
+}
+/* Stat cards (4 KPI en haut du dashboard) — souvent fond blanc + bord coloré */
+.dark .container div[style*="background: rgb(255, 255, 255)"][style*="border-left"] {
+  background: var(--surface) !important;
+}
+
+/* --- AdminDashboard : sidebar gauche (Tableau de bord / Utilisateurs / Équipements) --- */
+/* Le wrapper du dashboard est une grille à 2 colonnes avec fond #f8fafc.
+   La sidebar elle-même est un <aside> avec background blanc, sans border-radius —
+   donc invisible aux sélecteurs génériques. On la cible explicitement. */
+.dark aside[style*="background: rgb(255, 255, 255)"] {
+  background: var(--surface) !important;
+  border-right-color: var(--border) !important;
+  box-shadow: 1px 0 2px 0 rgba(0, 0, 0, 0.4) !important;
+}
+/* Le grid wrapper du dashboard (240px sidebar + contenu) avec fond #f8fafc */
+.dark div[style*="grid-template-columns: 240px"][style*="background: rgb(248, 250, 252)"] {
+  background: var(--bg) !important;
+  border-color: var(--border) !important;
+}
+/* Boutons de la sidebar (Tableau de bord / Utilisateurs / Équipements) */
+/* Inactif : transparent + texte gris-clair → garder transparent, juste éclaircir le texte */
+.dark aside[style*="background: rgb(255, 255, 255)"] button[style*="background: transparent"] {
+  color: var(--muted) !important;
+}
+.dark aside[style*="background: rgb(255, 255, 255)"] button[style*="background: transparent"]:hover {
+  background: var(--surface-2) !important;
+  color: var(--text) !important;
+}
+/* Actif : fond bleu clair (#eff6ff) + texte bleu (#1d4ed8) → adapter au dark */
+.dark aside button[style*="background: rgb(239, 246, 255)"] {
+  background: rgba(91, 140, 255, 0.18) !important;
+  color: #93c5fd !important;
+}
+/* Le titre "ADMINISTRATION" */
+.dark aside h3[style*="color: rgb(148, 163, 184)"] {
+  color: var(--muted) !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Equipment.jsx — boutons d'action en-tête + bandeau feedback
+   ───────────────────────────────────────────────────────────────── */
+.equip-action {
+  padding: 10px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  transition: filter 0.15s, transform 0.05s;
+}
+.equip-action:hover { filter: brightness(0.95); }
+.equip-action:active { transform: translateY(1px); }
+.equip-action-info {
+  background: #ecfeff;
+  color: #0369a1;
+  border-color: #bae6fd;
+}
+.equip-action-warning {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+.equip-action-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+.equip-action-danger {
+  background: #ef4444;
+  color: #ffffff;
+  border-color: #ef4444;
+}
+.dark .equip-action-info {
+  background: rgba(91, 140, 255, 0.15);
+  color: #ffffff;
+  border-color: rgba(91, 140, 255, 0.35);
+}
+.dark .equip-action-warning {
+  background: rgba(248, 113, 113, 0.15);
+  color: #ffffff;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+.dark .equip-action-primary {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+  box-shadow: 0 4px 12px rgba(91, 140, 255, 0.25);
+}
+.dark .equip-action-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
+}
+
+.equip-feedback {
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 14px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.equip-feedback.is-success {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+.equip-feedback.is-error {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fecaca;
+}
+.dark .equip-feedback.is-success {
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.dark .equip-feedback.is-error {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Page Profil — variantes sombres
+   ───────────────────────────────────────────────────────────────── */
+.dark .pf-header {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  box-shadow: var(--shadow) !important;
+}
+.dark .pf-banner {
+  background: linear-gradient(135deg, #3e6cdb 0%, #5b8cff 55%, #2a3450 100%);
+}
+.dark .pf-avatar-xl {
+  border-color: var(--surface);
+  box-shadow: 0 8px 22px rgba(91, 140, 255, 0.35);
+}
+.dark .pf-display-name {
+  color: var(--text);
+}
+.dark .pf-display-sub {
+  color: var(--muted);
+}
+.dark .pf-role-pill {
+  background: rgba(91, 140, 255, 0.16);
+  color: #93c5fd;
+  border-color: rgba(91, 140, 255, 0.35);
+}
+
+.dark .pf-section {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+}
+.dark .pf-section-title {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-bottom-color: var(--border);
+}
+.dark .pf-row,
+.dark .pf-pref-row {
+  border-bottom-color: var(--border);
+}
+.dark .pf-row-label {
+  color: var(--muted);
+}
+.dark .pf-row-value {
+  color: var(--text);
+}
+.dark .pf-row-value.muted {
+  color: var(--muted);
+}
+
+.dark .pf-btn-edit {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border);
+}
+.dark .pf-btn-edit:hover {
+  background: var(--primary-50);
+  border-color: var(--primary);
+}
+.dark .pf-btn-edit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dark .pf-feedback.success {
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.dark .pf-feedback.error {
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* ──────────────�/* ─────────────────────────────────────────────────────────────────
+   Map Professional Controls (Carte.jsx)
+   ───────────────────────────────────────────────────────────────── */
+.carte-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 24px;
+  margin-bottom: 24px;
+  padding: 12px 20px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.03);
+}
+
+.ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Premium Location Button with Pulse */
+.btn-location-pro {
+  animation: location-pulse 2.5s infinite;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-location-pro:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%) !important;
+}
+
+.btn-location-pro::after {
+  content: "";
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: rgba(255, 255, 255, 0.1);
+  transform: rotate(30deg);
+  transition: 0.3s;
+  pointer-events: none;
+}
+
+.btn-location-pro:hover::after {
+  left: 100%;
+}
+
+@keyframes location-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4); }
+  70% { box-shadow: 0 0 0 10px rgba(37, 99, 235, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+}
+
+.ctrl-group label {
+  font-weight: 700;
+  color: var(--muted);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.select-modern {
+  min-width: 140px;
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Bouton Position (Carte) — bleu en clair, blanc en sombre.
+     - Mode clair / défaut → bleu royal solide, texte blanc
+     - Mode clair / .is-set → outline bleu sur fond blanc
+     - Mode sombre / défaut → blanc franc, texte slate-900
+     - Mode sombre / .is-set → outline blanc transparent
+   ───────────────────────────────────────────────────────────────── */
+.btn-position-professional {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 14px 26px;
+  border-radius: 14px;
+  border: 1px solid #1e40af;
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 50%, #3b82f6 100%);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.015em;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.15s ease,
+              background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  box-shadow:
+    0 8px 22px rgba(37, 99, 235, 0.32),
+    0 2px 4px rgba(37, 99, 235, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  white-space: nowrap;
+}
+
+.btn-position-professional:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    0 12px 30px rgba(37, 99, 235, 0.42),
+    0 3px 6px rgba(37, 99, 235, 0.20),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.btn-position-professional:active {
+  transform: translateY(0);
+  filter: brightness(0.95);
+}
+
+.btn-position-professional:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.40);
+  outline-offset: 2px;
+}
+
+/* État "position déjà définie" — on conserve le bouton bleu plein en
+   mode clair (demande explicite). La seule différence visuelle vient
+   de la pastille verte clignotante sur l'icône. */
+.btn-position-professional.is-set {
+  /* hérite du défaut (gradient bleu, texte blanc) */
+}
+
+/* ── Mode sombre : bouton blanc, texte foncé ── */
+.dark .btn-position-professional {
+  background: #ffffff;
+  color: #0b1220;
+  border: 1px solid #ffffff;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    0 2px 4px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.50);
+}
+
+.dark .btn-position-professional:hover {
+  background: #f1f5f9;
+  filter: none;
+  transform: translateY(-1px);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.55),
+    0 3px 6px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.60);
+}
+
+.dark .btn-position-professional:focus-visible {
+  outline: 3px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 2px;
+}
+
+/* `.is-set` en sombre : on inverse — outline blanc transparent
+   sur la surface sombre, pour signaler « action déjà faite ». */
+.dark .btn-position-professional.is-set {
+  background: transparent;
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.dark .btn-position-professional.is-set:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: #ffffff;
+}
+
+/* Icône dans le bouton — bulle compacte qui contraste avec le fond. */
+.pos-icon-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 1.05rem;
+}
+
+.btn-position-professional.is-set .pos-icon-wrapper {
+  /* même bulle blanche translucide que le défaut — le bouton est plein bleu */
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.dark .btn-position-professional .pos-icon-wrapper {
+  /* Bulle bleutée sur fond blanc — contraste nickel. */
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+
+.dark .btn-position-professional.is-set .pos-icon-wrapper {
+  /* Bulle blanche translucide sur fond sombre, texte blanc. */
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+/* Pastille de statut clignotante quand la position est posée — vert
+   emeraude pour la lecture immédiate « action validée ». */
+.pos-dot-blink {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  background: #10b981;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.40);
+  animation: pos-pulse 1.6s ease-in-out infinite;
+}
+
+.dark .pos-dot-blink {
+  border-color: var(--surface);
+}
+
+@keyframes pos-pulse {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.5); opacity: 0.5; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.pos-setup-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 12px;
+  background: var(--primary-50);
+  border: 1px solid rgba(30, 99, 255, 0.2);
+  border-radius: 12px;
+}
+
+.setup-msg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--primary);
+  font-size: 14px;
+}
+
+.pulse-icon {
+  animation: setup-icon-pulse 1s infinite alternate;
+}
+
+@keyframes setup-icon-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.2); }
+}
+
+.setup-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-cancel-subtle {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+.btn-confirm-pro {
+  background: var(--primary);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 16px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(30, 99, 255, 0.2);
+}
+
+.btn-confirm-pro:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.loader-dots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.loader-dots span {
+  width: 8px;
+  height: 8px;
+  background: var(--primary);
+  border-radius: 50%;
+  animation: loader-dots 1.4s infinite ease-in-out both;
+}
+
+.loader-dots span:nth-child(1) { animation-delay: -0.32s; }
+.loader-dots span:nth-child(2) { animation-delay: -0.16s; }
+
+@keyframes loader-dots {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1.0); }
+}
+
+.user-pos-marker {
+  animation: marker-bounce 1s ease-in-out infinite alternate;
+}
+
+@keyframes marker-bounce {
+  from { transform: translateY(0); }
+  to { transform: translateY(-0.5px); }
+}
+
+.setup-btn-cancel {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.setup-btn-cancel:hover { background: #fee2e2; color: #dc2626; border-color: #fca5a5; }
+
+.setup-btn-confirm {
+  background: var(--primary);
+  border: 1px solid var(--primary);
+  color: white;
+}
+.setup-btn-confirm:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: grayscale(1);
+}
+
+/* Overlays */
+.map-setup-pulse-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  border: 3px solid var(--primary);
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 10;
+  animation: setup-border-pulse 2s infinite;
+}
+
+@keyframes setup-border-pulse {
+  0% { box-shadow: inset 0 0 0 0 rgba(30, 99, 255, 0.1); }
+  50% { box-shadow: inset 0 0 0 20px rgba(30, 99, 255, 0.05); }
+  100% { box-shadow: inset 0 0 0 0 rgba(30, 99, 255, 0.1); }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Loader */
+.loader-dots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.loader-dots span {
+  width: 8px;
+  height: 8px;
+  background: var(--primary);
+  border-radius: 50%;
+  animation: loader-dots 1.4s infinite ease-in-out both;
+}
+
+.loader-dots span:nth-child(1) { animation-delay: -0.32s; }
+.loader-dots span:nth-child(2) { animation-delay: -0.16s; }
+
+@keyframes loader-dots {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1.0); }
+}
+
+.user-pos-marker {
+  animation: marker-bounce 1s ease-in-out infinite alternate;
+}
+
+@keyframes marker-bounce {
+  from { transform: translateY(0); }
+  to { transform: translateY(-0.5px); }
+}
+
+/* =========================================================================
+   THEMED BACKGROUND  +  WELCOME PAGE  +  AUTH RAFFINEMENTS
+   ========================================================================= */
+
+/* ── Fond thématique « Smart Building IoT » ──────────────────────
+   Palette dark navy + halos cyan/blue, façon hero produit B2B.
+*/
+.themed-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(70% 80% at 25% 50%,  rgba(56, 130, 255, 0.18), transparent 70%),
+    radial-gradient(60% 70% at 75% 30%,  rgba(96, 165, 250, 0.10), transparent 65%),
+    radial-gradient(50% 60% at 90% 90%,  rgba(124, 58, 237, 0.08), transparent 60%),
+    linear-gradient(180deg, #050a1c 0%, #081434 45%, #0a1838 100%);
+  color: #e7efff;
+}
+.themed-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 10% 10%, rgba(30, 99, 255, 0.04) 0%, transparent 60%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* Couche 1 : sparkles / dots circuit en arrière-plan */
+.themed-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(96, 165, 250, 0.30) 0.8px, transparent 1.2px);
+  background-size: 36px 36px;
+  background-position: 0 0;
+  opacity: 0.45;
+  mask-image: radial-gradient(circle at 30% 50%, #000 50%, transparent 95%);
+  -webkit-mask-image: radial-gradient(circle at 30% 50%, #000 50%, transparent 95%);
+}
+
+/* Couche 2 : trace circuit subtile (lignes droites + virages) à droite */
+.themed-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(90deg,  transparent 50%, rgba(96, 165, 250, 0.10) 50%, rgba(96, 165, 250, 0.10) 50.4%, transparent 50.4%),
+    linear-gradient(0deg,   transparent 25%, rgba(96, 165, 250, 0.10) 25%, rgba(96, 165, 250, 0.10) 25.3%, transparent 25.3%),
+    linear-gradient(0deg,   transparent 70%, rgba(96, 165, 250, 0.07) 70%, rgba(96, 165, 250, 0.07) 70.3%, transparent 70.3%);
+  mask-image: linear-gradient(90deg, transparent 0%, transparent 50%, #000 60%, #000 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 50%, #000 60%, #000 100%);
+  opacity: 0.6;
+}
+
+/* ── Skyline urbaine en bas du viewport ──────────────────────── */
+.themed-bg-skyline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 18vh;
+  min-height: 120px;
+  pointer-events: none;
+}
+
+/* ── Scène IoT (bâtiment + couronne d'équipements + mesh) ────── */
+.iot-scene {
+  position: absolute;
+  left: 4%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(620px, 46vw);
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+}
+
+.iot-scene-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 24px rgba(56, 130, 255, 0.20));
+}
+
+/* Nœud équipement : cercle blanc translucide avec icône + halo + statut */
+.iot-node {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  animation: iot-node-float 6s ease-in-out infinite;
+}
+
+@keyframes iot-node-float {
+  0%, 100% { transform: translate(-50%, -50%) translateY(0); }
+  50%      { transform: translate(-50%, -50%) translateY(-5px); }
+}
+
+.iot-node-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(150, 200, 255, 0.55);
+  background:
+    radial-gradient(circle at 50% 50%,
+      rgba(20, 35, 75, 0.85) 0%,
+      rgba(15, 25, 55, 0.85) 100%);
+  box-shadow:
+    0 0 0 4px rgba(56, 130, 255, 0.10),
+    0 0 24px rgba(56, 130, 255, 0.30),
+    inset 0 0 12px rgba(96, 165, 250, 0.18);
+}
+
+.iot-node-icon {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: #e0ecff;
+  font-size: 1.05rem;
+  filter: drop-shadow(0 0 6px rgba(150, 200, 255, 0.55));
+}
+
+.iot-node-status {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--node-status, #10b981);
+  border: 2px solid rgba(8, 17, 35, 0.95);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--node-status, #10b981) 35%, transparent),
+    0 0 10px var(--node-status, #10b981);
+  z-index: 3;
+}
+
+/* Petit point qui voyage le long du lien — animation SVG <animateMotion> */
+.iot-link-pulse { filter: drop-shadow(0 0 4px rgba(96, 165, 250, 0.9)); }
+
+/* ── Logo SMARTFIND posé sur la droite du viewport ──────────── */
+.themed-bg-logo {
+  position: absolute;
+  right: clamp(32px, 6vw, 96px);
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: right;
+  pointer-events: none;
+  user-select: none;
+}
+
+.themed-bg-logo-text {
+  font-size: clamp(48px, 7vw, 96px);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: baseline;
+  filter: drop-shadow(0 0 30px rgba(56, 130, 255, 0.35));
+}
+
+.themed-bg-logo-text .logo-strong {
+  background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 50%, #2563eb 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.themed-bg-logo-text .logo-soft {
+  color: #f1f5ff;
+  text-shadow: 0 0 24px rgba(96, 165, 250, 0.30);
+}
+
+.themed-bg-tagline {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(56, 130, 255, 0.12);
+  border: 1px solid rgba(96, 165, 250, 0.30);
+  color: #93c5fd;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.themed-bg-tagline i { font-size: 0.9rem; }
+
+/* ── Responsive : on plie sur mobile ─────────────────────────── */
+@media (max-width: 880px) {
+  .iot-scene {
+    width: 80vw;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    opacity: 0.55;
+  }
+  .themed-bg-logo {
+    right: 50%;
+    top: 8%;
+    transform: translateX(50%);
+    text-align: center;
+  }
+  .iot-node { width: 48px; height: 48px; }
+  .iot-node-icon { width: 24px; height: 24px; font-size: 0.85rem; }
+  .iot-node-status { width: 11px; height: 11px; }
+}
+
+/* ── Mode sombre : la scène est déjà dark, on durcit juste un poil ── */
+.dark .themed-bg {
+  background:
+    radial-gradient(70% 80% at 25% 50%,  rgba(56, 130, 255, 0.22), transparent 70%),
+    radial-gradient(60% 70% at 75% 30%,  rgba(124, 58, 237, 0.16), transparent 60%),
+    radial-gradient(50% 60% at 90% 90%,  rgba(56, 130, 255, 0.10), transparent 60%),
+    linear-gradient(180deg, #02060f 0%, #050d22 45%, #07142d 100%);
+}
+
+/* ── Auth (Login / Signup) : carte centrée, fond thématique en arrière-plan ── */
+.auth-wrapper {
+  position: relative;
+  z-index: 1;
+}
+.auth-wrapper .auth-card {
+  position: relative;
+  z-index: 2;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+.dark .auth-wrapper .auth-card {
+  background: rgba(19, 24, 38, 0.85);
+  border-color: rgba(91, 140, 255, 0.20);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.30);
+}
+
+.auth-card .logo {
+  font-size: 38px;
+  letter-spacing: -0.02em;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+}
+.auth-card .logo-strong {
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 50%, #60a5fa 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.auth-card .logo-soft {
+  color: var(--text);
+}
+
+/* ── Welcome / Landing Page ─────────────────────────────────────── */
+.welcome-page {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 32px clamp(20px, 5vw, 64px);
+}
+
+.welcome-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: clamp(40px, 8vh, 96px);
+}
+
+.welcome-topbar-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.welcome-logo {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.welcome-logo .logo-strong {
+  background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.welcome-logo .logo-soft { 
+  color: #fff;
+  opacity: 0.9;
+}
+
+.welcome-hero {
+  max-width: 880px;
+  margin: 0 auto;
+  text-align: center;
+  padding: 24px 0 56px;
+}
+
+/* La page Welcome vit sur un fond dark navy fixe (cf .themed-bg) — donc
+   les textes restent clairs même en mode jour. */
+.welcome-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, 0.14);
+  color: #93c5fd;
+  border: 1px solid rgba(96, 165, 250, 0.32);
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 24px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.welcome-title {
+  font-size: clamp(36px, 5.5vw, 64px);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  margin: 0 0 22px;
+  color: #f1f5ff;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.30);
+}
+
+.welcome-title-accent {
+  display: inline-block;
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 50%, #3b82f6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.welcome-subtitle {
+  font-size: clamp(16px, 1.6vw, 19px);
+  color: #c5d4f0;
+  line-height: 1.55;
+  margin: 0 auto 36px;
+  max-width: 640px;
+}
+
+.welcome-cta {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 64px;
+}
+
+.welcome-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 28px;
+  border-radius: 12px;
+  border: 1px solid #1e40af;
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 50%, #3b82f6 100%);
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.15s ease;
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+.welcome-btn-primary:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 12px 30px rgba(37, 99, 235, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+
+.welcome-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 28px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
+}
+.welcome-btn-secondary:hover {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  transform: translateY(-1px);
+}
+.dark .welcome-btn-secondary:hover {
+  border-color: #60a5fa;
+  color: #93c5fd;
+}
+
+.welcome-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 0 48px;
+}
+
+.welcome-feature-card {
+  background: rgba(15, 28, 56, 0.55);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(96, 165, 250, 0.20);
+  border-radius: 16px;
+  padding: 24px;
+  text-align: left;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.welcome-feature-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(96, 165, 250, 0.40);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.40);
+}
+
+.welcome-feature-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(96, 165, 250, 0.18), rgba(124, 58, 237, 0.18));
+  color: #93c5fd;
+  font-size: 1.4rem;
+  margin-bottom: 16px;
+  border: 1px solid rgba(96, 165, 250, 0.25);
+}
+
+.welcome-feature-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  color: #f1f5ff;
+}
+
+.welcome-feature-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #b9c6e2;
+}
+
+.welcome-footer {
+  margin-top: auto;
+  text-align: center;
+  font-size: 13px;
+  color: #94a3b8;
+  padding-top: 24px;
+  border-top: 1px solid rgba(96, 165, 250, 0.12);
+}
+
+/* Bouton secondaire en haut de Welcome — adapté au fond dark navy */
+.welcome-page .welcome-btn-secondary {
+  background: rgba(15, 28, 56, 0.55);
+  border-color: rgba(96, 165, 250, 0.30);
+  color: #e7efff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.welcome-page .welcome-btn-secondary:hover {
+  border-color: #60a5fa;
+  color: #93c5fd;
+  background: rgba(15, 28, 56, 0.75);
+}
+
+.welcome-logo-fixed {
+  position: fixed;
+  top: 32px;
+  right: clamp(20px, 5vw, 64px);
+  z-index: 100;
+  pointer-events: none;
+  text-align: right;
+}
+
+.auth-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+.auth-brand .welcome-logo {
+  font-size: 38px;
+  letter-spacing: -0.02em;
+  filter: drop-shadow(0 4px 12px rgba(37, 99, 235, 0.2));
+}
+.auth-brand .logo-soft {
+  color: #1e293b; /* Bleu très foncé pour le contraste sur fond blanc */
 }

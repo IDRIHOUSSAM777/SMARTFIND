@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import api from '../services/api';
 
 const TERMINAL_STATUSES = new Set(['success', 'failed', 'timeout']);
@@ -36,6 +36,13 @@ const ActionModal = ({ objet, open, onClose }) => {
   const [submitting, setSubmitting] = useState(false);
   const [task, setTask] = useState(null);
   const [error, setError] = useState('');
+  const [printSettings, setPrintSettings] = useState({
+    color: 'bw',
+    copies: 1,
+    format: 'A4',
+    orientation: 'portrait',
+    quality: 'normal',
+  });
 
   const reset = () => {
     setSelected(null);
@@ -44,6 +51,13 @@ const ActionModal = ({ objet, open, onClose }) => {
     setUrl('');
     setTask(null);
     setError('');
+    setPrintSettings({
+      color: 'bw',
+      copies: 1,
+      format: 'A4',
+      orientation: 'portrait',
+      quality: 'normal',
+    });
   };
 
   useEffect(() => {
@@ -90,6 +104,13 @@ const ActionModal = ({ objet, open, onClose }) => {
     return true;
   }, [currentSpec, file, url, text, submitting]);
 
+  const supportsColor = useMemo(() => {
+    if (!objet?.fonctionnalites) return false;
+    return objet.fonctionnalites.some(f => 
+      String(f).toLowerCase().includes('couleur')
+    );
+  }, [objet?.fonctionnalites]);
+
   const submit = async () => {
     if (!currentSpec) return;
     setSubmitting(true);
@@ -100,7 +121,15 @@ const ActionModal = ({ objet, open, onClose }) => {
       if (currentSpec.input_kind === 'file' && file) form.append('file', file);
       if (currentSpec.input_kind === 'url') form.append('payload_url', url.trim());
       if (currentSpec.input_kind === 'text') form.append('payload_text', text.trim());
-      const res = await api.post(`/objets/${objet.id}/action`, form);
+      
+      // Ajout des réglages d'impression si c'est l'action imprimer
+      if (currentSpec.key === 'imprimer') {
+        form.append('settings', JSON.stringify(printSettings));
+      }
+
+      const res = await api.post(`/objets/${objet.id}/action`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
       setTask({
         task_id: res.data.task_id,
         status: res.data.status,
@@ -108,8 +137,17 @@ const ActionModal = ({ objet, open, onClose }) => {
         result_url: res.data.result_url,
       });
     } catch (err) {
+      const status = err?.response?.status;
       const detail = err?.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : 'Échec de l\'action');
+      let msg;
+      if (Array.isArray(detail)) {
+        msg = detail.map(d => `${(d.loc || []).join('.')} : ${d.msg}`).join(' • ');
+      } else if (typeof detail === 'string') {
+        msg = detail;
+      } else {
+        msg = err?.message || 'Échec de l\'action';
+      }
+      setError(`HTTP ${status || '?'} — ${msg}`);
     } finally {
       setSubmitting(false);
     }
@@ -188,19 +226,130 @@ const ActionModal = ({ objet, open, onClose }) => {
             {currentSpec && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
                 {currentSpec.input_kind === 'file' && (
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Fichier</span>
-                    <input
-                      type="file"
-                      accept={currentSpec.accept || undefined}
-                      onChange={(e) => setFile(e.target.files?.[0] || null)}
-                    />
-                    {currentSpec.max_size && (
-                      <small style={{ color: '#64748b' }}>
-                        Max {(currentSpec.max_size / (1024 * 1024)).toFixed(0)} Mo
-                      </small>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Fichier PDF à imprimer</span>
+                      <input
+                        type="file"
+                        accept={currentSpec.accept || undefined}
+                        className="input"
+                        onChange={(e) => setFile(e.target.files?.[0] || null)}
+                        style={{ padding: '8px', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#fff' }}
+                      />
+                      {currentSpec.max_size && (
+                        <small style={{ color: '#64748b' }}>
+                          Max {(currentSpec.max_size / (1024 * 1024)).toFixed(0)} Mo
+                        </small>
+                      )}
+                    </label>
+
+                    {selected === 'imprimer' && (
+                      <div style={{ 
+                        marginTop: 8, 
+                        padding: 16, 
+                        background: '#f8fafc', 
+                        borderRadius: 12, 
+                        border: '1px solid #e2e8f0',
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: 16
+                      }}>
+                        <div style={{ gridColumn: '1 / -1', borderBottom: '1px solid #e2e8f0', paddingBottom: 8, marginBottom: 4 }}>
+                          <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.025em' }}>
+                            Paramètres d'impression
+                          </span>
+                        </div>
+
+                        {supportsColor && (
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <span style={{ fontWeight: 600, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <i className="fa-solid fa-palette" style={{ color: '#64748b', fontSize: '0.75rem' }} /> Mode Couleur
+                            </span>
+                            <select 
+                              value={printSettings.color} 
+                              onChange={(e) => setPrintSettings({...printSettings, color: e.target.value})}
+                              style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                            >
+                              <option value="bw">Noir & Blanc</option>
+                              <option value="color">Couleur</option>
+                            </select>
+                          </label>
+                        )}
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <i className="fa-solid fa-copy" style={{ color: '#64748b', fontSize: '0.75rem' }} /> Nombre de copies
+                          </span>
+                          <input 
+                            type="number" 
+                            min="1" 
+                            max="99"
+                            value={printSettings.copies} 
+                            onChange={(e) => setPrintSettings({...printSettings, copies: parseInt(e.target.value) || 1})}
+                            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                          />
+                        </label>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <i className="fa-solid fa-file-lines" style={{ color: '#64748b', fontSize: '0.75rem' }} /> Format Papier
+                          </span>
+                          <select 
+                            value={printSettings.format} 
+                            onChange={(e) => setPrintSettings({...printSettings, format: e.target.value})}
+                            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                          >
+                            <option value="A4">A4</option>
+                            <option value="A3">A3</option>
+                          </select>
+                        </label>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <i className="fa-solid fa-arrows-rotate" style={{ color: '#64748b', fontSize: '0.75rem' }} /> Orientation
+                          </span>
+                          <select 
+                            value={printSettings.orientation} 
+                            onChange={(e) => setPrintSettings({...printSettings, orientation: e.target.value})}
+                            style={{ padding: '8px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
+                          >
+                            <option value="portrait">Portrait</option>
+                            <option value="landscape">Paysage</option>
+                          </select>
+                        </label>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, gridColumn: '1 / -1' }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <i className="fa-solid fa-sliders" style={{ color: '#64748b', fontSize: '0.75rem' }} /> Qualité d'impression
+                          </span>
+                          <div style={{ display: 'flex', gap: 8 }}>
+                            {['draft', 'normal', 'high'].map(q => (
+                              <button
+                                key={q}
+                                type="button"
+                                onClick={() => setPrintSettings({...printSettings, quality: q})}
+                                style={{
+                                  flex: 1,
+                                  padding: '8px 10px',
+                                  borderRadius: '8px',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                  border: `1px solid ${printSettings.quality === q ? '#2563eb' : '#cbd5e1'}`,
+                                  background: printSettings.quality === q ? '#eff6ff' : '#fff',
+                                  color: printSettings.quality === q ? '#2563eb' : '#64748b',
+                                  cursor: 'pointer',
+                                  textTransform: 'capitalize',
+                                  transition: 'all 0.2s'
+                                }}
+                              >
+                                {q === 'draft' ? 'Brouillon' : q === 'normal' ? 'Normal' : 'Haute'}
+                              </button>
+                            ))}
+                          </div>
+                        </label>
+                      </div>
                     )}
-                  </label>
+                  </div>
                 )}
                 {currentSpec.input_kind === 'url' && (
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -250,7 +399,7 @@ const ActionModal = ({ objet, open, onClose }) => {
                 disabled={!canSubmit}
                 style={{
                   background: canSubmit ? '#2563eb' : '#94a3b8',
-                  color: 'white', border: 'none', padding: '10px 16px',
+                  color: '#ffffff', border: 'none', padding: '10px 16px',
                   borderRadius: 8, cursor: canSubmit ? 'pointer' : 'not-allowed',
                   fontWeight: 600,
                 }}
@@ -273,13 +422,18 @@ const ActionModal = ({ objet, open, onClose }) => {
               {task.error && <div style={{ marginTop: 6, fontSize: '0.9rem' }}>{task.error}</div>}
               {task.result_url && (
                 <div style={{ marginTop: 10 }}>
+                  {/* Caméra IP : prévisualisation MJPEG inline. Le navigateur
+                      gère nativement multipart/x-mixed-replace via <img>. */}
+                  {selected === 'view_stream' ? (
+                    <CameraStreamPreview url={task.result_url} />
+                  ) : null}
                   <a
                     href={task.result_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ color: colors.fg, fontWeight: 600, textDecoration: 'underline' }}
+                    style={{ color: colors.fg, fontWeight: 600, textDecoration: 'underline', marginTop: 8, display: 'inline-block' }}
                   >
-                    Ouvrir le résultat ↗
+                    {selected === 'view_stream' ? 'Ouvrir le flux plein écran ↗' : 'Ouvrir le résultat ↗'}
                   </a>
                 </div>
               )}
@@ -289,13 +443,160 @@ const ActionModal = ({ objet, open, onClose }) => {
                 Nouvelle action
               </button>
               <button type="button" onClick={onClose} className="btn btn-primary"
-                style={{ background: '#2563eb', color: 'white', border: 'none', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}>
+                style={{ background: '#2563eb', color: '#ffffff', border: 'none', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}>
                 Fermer
               </button>
             </div>
           </div>
         )}
       </div>
+    </div>
+  );
+};
+
+
+// ─────────────────────────────────────────────────────────────────
+//  Prévisualisation du flux MJPEG d'une caméra IP
+//  - Loading spinner pendant que le navigateur établit le multipart
+//  - État erreur si le flux est inaccessible (ex: webcam désactivée)
+//  - Bouton fullscreen + bouton refresh
+//  - Cache-bust à chaque refresh pour forcer une nouvelle connexion
+// ─────────────────────────────────────────────────────────────────
+const CameraStreamPreview = ({ url }) => {
+  const [loaded, setLoaded] = React.useState(false);
+  const [error, setError] = React.useState(false);
+  const [cacheKey, setCacheKey] = React.useState(Date.now());
+  const containerRef = React.useRef(null);
+
+  React.useEffect(() => {
+    console.log('[FRONT CAMERA MODAL]', { url, cacheKey });
+  }, [url, cacheKey]);
+
+  const refresh = () => {
+    setLoaded(false);
+    setError(false);
+    setCacheKey(Date.now());
+  };
+
+  const goFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (el.requestFullscreen) el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      style={{
+        marginBottom: 10, borderRadius: 10, overflow: 'hidden',
+        background: '#000', border: '1px solid rgba(0,0,0,0.1)',
+        position: 'relative', minHeight: 240,
+      }}
+    >
+      {/* Loading state */}
+      {!loaded && !error && (
+        <div style={{
+          position: 'absolute', inset: 0, display: 'flex',
+          alignItems: 'center', justifyContent: 'center',
+          color: '#94a3b8', fontSize: 13, flexDirection: 'column', gap: 10,
+        }}>
+          <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: 28 }} />
+          <span>Connexion au flux vidéo…</span>
+        </div>
+      )}
+
+      {/* Error state */}
+      {error && (
+        <div style={{
+          position: 'absolute', inset: 0, display: 'flex',
+          alignItems: 'center', justifyContent: 'center', flexDirection: 'column',
+          gap: 10, color: '#f87171', padding: 20, textAlign: 'center',
+        }}>
+          <i className="fa-solid fa-video-slash" style={{ fontSize: 32 }} />
+          <strong>Flux indisponible</strong>
+          <span style={{ fontSize: 12, color: '#94a3b8' }}>
+            La caméra ne répond pas. Vérifie qu'elle tourne et que ton réseau est OK.
+          </span>
+          <button
+            onClick={refresh}
+            style={{
+              padding: '8px 16px', borderRadius: 8, border: '1px solid #94a3b8',
+              background: 'transparent', color: '#fff', cursor: 'pointer', fontWeight: 600,
+            }}
+          >
+            <i className="fa-solid fa-rotate-right" /> Réessayer
+          </button>
+        </div>
+      )}
+
+      {/* Le flux MJPEG */}
+      <img
+        key={cacheKey}
+        src={`${url}${url.includes('?') ? '&' : '?'}_=${cacheKey}`}
+        alt="Flux caméra en direct"
+        onLoad={() => setLoaded(true)}
+        onError={() => { setError(true); console.error('[STREAM ERROR]', url); }}
+        style={{
+          display: 'block', width: '100%',
+          maxHeight: 420, objectFit: 'contain',
+          opacity: loaded && !error ? 1 : 0,
+          transition: 'opacity 0.3s',
+        }}
+      />
+
+      {/* Overlay controls */}
+      {loaded && !error && (
+        <div style={{
+          position: 'absolute', top: 8, right: 8, display: 'flex', gap: 6,
+        }}>
+          <button
+            onClick={refresh}
+            title="Reconnecter le flux"
+            style={{
+              border: 'none', cursor: 'pointer',
+              background: 'rgba(0,0,0,0.55)', color: '#fff',
+              padding: '6px 10px', borderRadius: 6, fontSize: 12,
+            }}
+          >
+            <i className="fa-solid fa-rotate-right" />
+          </button>
+          <button
+            onClick={goFullscreen}
+            title="Plein écran"
+            style={{
+              border: 'none', cursor: 'pointer',
+              background: 'rgba(0,0,0,0.55)', color: '#fff',
+              padding: '6px 10px', borderRadius: 6, fontSize: 12,
+            }}
+          >
+            <i className="fa-solid fa-expand" />
+          </button>
+        </div>
+      )}
+
+      {/* Badge LIVE */}
+      {loaded && !error && (
+        <div style={{
+          position: 'absolute', top: 8, left: 8,
+          background: 'rgba(220, 38, 38, 0.92)', color: '#fff',
+          padding: '4px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700,
+          display: 'flex', alignItems: 'center', gap: 6,
+        }}>
+          <span style={{
+            width: 7, height: 7, borderRadius: '50%', background: '#fff',
+            animation: 'pulse-live 1.5s ease-in-out infinite',
+          }} />
+          LIVE
+        </div>
+      )}
+
+      <style>{`
+        @keyframes pulse-live {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.3; }
+        }
+      `}</style>
     </div>
   );
 };

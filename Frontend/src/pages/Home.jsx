@@ -360,6 +360,22 @@ const Home = () => {
                     </label>
 
                     <label className="hero-filter-field">
+                      <span>{t('search.floorLabel')}</span>
+                      <select
+                        className="select"
+                        value={filters.etage}
+                        onChange={(e) => updateFilter('etage', e.target.value)}
+                      >
+                        <option value="">{t('common.all')}</option>
+                        {filterOptions.etages.map((n) => (
+                          <option key={n} value={n}>
+                            {`${t('search.floorPrefix')} ${n}`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="hero-filter-field">
                       <span>{t('common.room')}</span>
                       <select className="select" value={filters.salle} onChange={(e) => updateFilter('salle', e.target.value)}>
                         <option value="">{t('common.allF')}</option>
@@ -402,7 +418,7 @@ const Home = () => {
                 >
                   {r.url_photo ? (
                     <img
-                      src={`http://127.0.0.1:8000${r.url_photo}`}
+                      src={`${api.defaults.baseURL}${r.url_photo}`}
                       alt={r.nom_model}
                       style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }}
                     />
