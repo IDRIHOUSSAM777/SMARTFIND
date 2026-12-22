@@ -149,9 +149,29 @@ const Navbar = () => {
       </div>
 
       <nav className="nav">
+        {/* Ordre admin : Dashboard → Alertes → Accueil → Carte → Catégories.
+            Ordre user  : Accueil → Carte → Catégories → Favoris → Historique. */}
+        {isAdmin && (
+          <Link className={`nav-item ${isActive(['/admin/dashboard', '/admin/users', '/admin/equipments', '/admin/inventory', '/admin/add'])}`} to="/admin/dashboard">
+
+            <i className="fa-solid fa-shield-halved" />
+            <span>{t('nav.dashboard')}</span>
+          </Link>
+        )}
+        {isAdmin && (
+          <Link className={`nav-item nav-alerts ${isActive('/admin/alerts')}`} to="/admin/alerts">
+            <i className="fa-solid fa-bell" />
+            <span>{t('nav.alerts')}</span>
+            {unreadAlerts > 0 && (
+              <span className="alerts-badge" aria-label={`${unreadAlerts} ${t('nav.alerts')}`}>
+                {unreadAlerts > 99 ? '99+' : unreadAlerts}
+              </span>
+            )}
+          </Link>
+        )}
         <Link className={`nav-item ${isActive('/')}`} to="/">
-          <i className="fa-solid fa-house" />
-          <span>{t('nav.home')}</span>
+          <i className={`fa-solid ${isAdmin ? 'fa-magnifying-glass' : 'fa-house'}`} />
+          <span>{isAdmin ? t('nav.adminSearch') : t('nav.home')}</span>
         </Link>
         <Link className={`nav-item ${isActive('/carte')}`} to="/carte">
           <i className="fa-solid fa-map" />
@@ -161,33 +181,16 @@ const Navbar = () => {
           <i className="fa-solid fa-table-cells-large" />
           <span>{t('nav.categories')}</span>
         </Link>
-        {user?.email !== 'admin@smartfind.com' && (
+        {!isAdmin && (
           <Link className={`nav-item ${isActive('/favorites')}`} to="/favorites">
             <i className="fa-solid fa-star" />
             <span>{t('nav.favorites')}</span>
           </Link>
         )}
-        {user?.email !== 'admin@smartfind.com' && (
+        {!isAdmin && (
           <Link className={`nav-item ${isActive('/history')}`} to="/history">
             <i className="fa-regular fa-clock" />
             <span>{t('nav.history')}</span>
-          </Link>
-        )}
-        {user?.email === 'admin@smartfind.com' && (
-          <Link className={`nav-item ${isActive(['/admin/dashboard', '/admin/inventory', '/admin/add'])}`} to="/admin/dashboard">
-            <i className="fa-solid fa-chart-pie" />
-            <span>{t('nav.dashboard')}</span>
-          </Link>
-        )}
-        {user?.email === 'admin@smartfind.com' && (
-          <Link className={`nav-item nav-alerts ${isActive('/admin/alerts')}`} to="/admin/alerts">
-            <i className="fa-solid fa-bell" />
-            <span>{t('nav.alerts')}</span>
-            {unreadAlerts > 0 && (
-              <span className="alerts-badge" aria-label={`${unreadAlerts} ${t('nav.alerts')}`}>
-                {unreadAlerts > 99 ? '99+' : unreadAlerts}
-              </span>
-            )}
           </Link>
         )}
       </nav>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import api from '../services/api';
+import ThemedBackground from '../components/ThemedBackground';
 
 const ForgotPassword = () => {
   const navigate = useNavigate();
@@ -20,7 +21,7 @@ const ForgotPassword = () => {
     setBusy(true);
     try {
       await api.post('/forgot-password', { email });
-      setInfo("Si l'email est enregistré, un code à 6 chiffres a été généré (visible dans les logs serveur en dev).");
+      setInfo("Si l'email est enregistré, un code à 8 chiffres a été généré (visible dans les logs serveur en dev).");
       setStep('reset');
     } catch (err) {
       const detail = err?.response?.data?.detail;
@@ -56,102 +57,112 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div className="auth-wrapper">
-      <div className="card auth-card">
-        <div className="brand">
-          <div className="logo">
-            <span className="logo-strong">SMART</span><span className="logo-soft">FIND</span>
-          </div>
+    <>
+      <ThemedBackground showLogo={false} />
+      <div className="welcome-logo-fixed">
+        <div className="welcome-logo">
+          <span className="logo-strong">SMART</span>
+          <span className="logo-soft">FIND</span>
         </div>
-
-        <h2>Mot de passe oublié</h2>
-
-        {error && (
-          <div className="chip chip-busy" style={{ width: '100%', justifyContent: 'center', marginBottom: '14px' }}>
-            {error}
-          </div>
-        )}
-        {info && (
-          <div
-            style={{
-              width: '100%', marginBottom: '14px', padding: '10px 14px',
-              background: '#dcfce7', color: '#166534', borderRadius: '8px',
-              border: '1px solid #86efac', fontSize: '0.9rem',
-            }}
-          >
-            {info}
-          </div>
-        )}
-
-        {step === 'email' && (
-          <form onSubmit={askCode} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>
-              Entrez votre email pour recevoir un code de réinitialisation.
-            </p>
-            <input
-              type="email"
-              className="input"
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoFocus
-            />
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>
-              {busy ? 'Envoi...' : 'Envoyer le code'}
-            </button>
-          </form>
-        )}
-
-        {step === 'reset' && (
-          <form onSubmit={submitReset} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>
-              Saisissez le code reçu et choisissez un nouveau mot de passe.
-            </p>
-            <input
-              type="text"
-              className="input"
-              placeholder="Code à 6 chiffres"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              maxLength={6}
-              required
-              autoFocus
-            />
-            <input
-              type="password"
-              className="input"
-              placeholder="Nouveau mot de passe (min. 6 caractères)"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-              minLength={6}
-            />
-            <input
-              type="password"
-              className="input"
-              placeholder="Confirmer le mot de passe"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-              minLength={6}
-            />
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>
-              {busy ? 'Validation...' : 'Réinitialiser'}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setStep('email'); setCode(''); setNewPassword(''); setConfirmPassword(''); }}
-              style={{ background: 'transparent', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '0.85rem' }}
-            >
-              ← Changer d'email
-            </button>
-          </form>
-        )}
-
-        <Link to="/login" className="auth-link">Retour à la connexion</Link>
       </div>
-    </div>
+      <div className="auth-wrapper">
+        <div className="card auth-card">
+          <div className="auth-brand">
+            <div className="welcome-logo">
+              <span className="logo-strong">SMART</span>
+              <span className="logo-soft">FIND</span>
+            </div>
+          </div>
+
+          <h2>Mot de passe oublié</h2>
+
+          {error && (
+            <div className="chip chip-busy" style={{ width: '100%', justifyContent: 'center', marginBottom: '14px' }}>
+              {error}
+            </div>
+          )}
+          {info && (
+            <div
+              style={{
+                width: '100%', marginBottom: '14px', padding: '10px 14px',
+                background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', borderRadius: '8px',
+                border: '1px solid rgba(16, 185, 129, 0.2)', fontSize: '0.9rem',
+              }}
+            >
+              {info}
+            </div>
+          )}
+
+          {step === 'email' && (
+            <form onSubmit={askCode} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>
+                Entrez votre email pour recevoir un code de réinitialisation.
+              </p>
+              <input
+                type="email"
+                className="input"
+                placeholder="Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoFocus
+              />
+              <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>
+                {busy ? 'Envoi...' : 'Envoyer le code'}
+              </button>
+            </form>
+          )}
+
+          {step === 'reset' && (
+            <form onSubmit={submitReset} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>
+                Saisissez le code reçu et choisissez un nouveau mot de passe.
+              </p>
+              <input
+                type="text"
+                className="input"
+                placeholder="Code à 8 chiffres"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                maxLength={8}
+                required
+                autoFocus
+              />
+              <input
+                type="password"
+                className="input"
+                placeholder="Nouveau mot de passe (min. 6 caractères)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+                minLength={6}
+              />
+              <input
+                type="password"
+                className="input"
+                placeholder="Confirmer le mot de passe"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                minLength={6}
+              />
+              <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>
+                {busy ? 'Validation...' : 'Réinitialiser'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setStep('email'); setCode(''); setNewPassword(''); setConfirmPassword(''); }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '0.85rem' }}
+              >
+                ← Changer d'email
+              </button>
+            </form>
+          )}
+
+          <Link to="/login" className="auth-link">Retour à la connexion</Link>
+        </div>
+      </div>
+    </>
   );
 };
 

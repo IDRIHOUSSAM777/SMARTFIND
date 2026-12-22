@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useI18n } from '../i18n';
 
@@ -11,6 +12,7 @@ const getChipClass = (status) => {
 
 const Inventory = () => {
     const { t, translateData } = useI18n();
+    const navigate = useNavigate();
     const [objets, setObjets] = useState([]);
     const [salles, setSalles] = useState([]); // <--- 1. État pour stocker les salles
     const [loading, setLoading] = useState(true);
@@ -130,7 +132,7 @@ const Inventory = () => {
                                 <div key={obj.id_objet} style={{ display: 'grid', gridTemplateColumns: '50px 2fr 1.5fr 1fr 100px', padding: '16px', alignItems: 'center', borderBottom: '1px solid var(--border)' }}>
                                     <div style={{ color: 'var(--primary)', fontSize: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                         {obj.url_photo ? (
-                                            <img src={`http://127.0.0.1:8000${obj.url_photo}`} alt="preview" style={{ width: '32px', height: '32px', objectFit: 'cover', borderRadius: '4px' }} />
+                                            <img src={`${api.defaults.baseURL}${obj.url_photo}`} alt="preview" style={{ width: '32px', height: '32px', objectFit: 'cover', borderRadius: '4px' }} />
                                         ) : (
                                             <i className={`fa-solid ${getIcon(obj.type_objet)}`}></i>
                                         )}

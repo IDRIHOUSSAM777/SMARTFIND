@@ -3,8 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import api from '../services/api';
 import { useI18n } from '../i18n';
 import ActionModal from '../components/ActionModal';
+import { getUserPosition } from '../services/userPositionStorage';
 
-const INTERACTIVE_TYPES_RE = /(imprim|projecteur|écran intelligent|ecran intelligent|visioconf)/i;
+// Inclut « Écran » simple (action Power ON via WoL), « Écran intelligent »
+// (Power ON + afficher texte/vidéo) et « Caméra » (View Stream MJPEG). Le
+// filtrage fin se fait côté backend par /objets/{id}/actions, qui retourne
+// la liste précise selon le type + les fonctionnalités déclarées.
+const INTERACTIVE_TYPES_RE = /(imprim|projecteur|écran|ecran|visioconf|caméra|camera|lampe|lamp|ampoule|smart\s*light)/i;
 const isInteractiveType = (type) => INTERACTIVE_TYPES_RE.test(String(type || ''));
 
 const formatDistance = (value, t, locale) => {
@@ -57,8 +62,13 @@ const Equipment = () => {
     setError('');
 
     try {
+      // Lecture scopée par compte (cf. userPositionStorage) — empêche
+      // d'utiliser la position d'un autre user logué sur le même browser.
+      const savedPos = getUserPosition();
+      const query = savedPos ? `?user_x=${savedPos.x}&user_y=${savedPos.y}&user_etage=${savedPos.etage}` : '';
+
       const [detailsRes, userRes] = await Promise.all([
-        api.get(`/objets/${id}`),
+        api.get(`/objets/${id}${query}`),
         api.get('/users/me').catch(() => ({ data: {} })),
       ]);
 
@@ -128,6 +138,51 @@ const Equipment = () => {
     loadData(true);
   }, [id]);
 
+  // WebSocket : recharge la fiche dès qu'un message de changement de statut
+  // concerne l'objet courant. Permet à l'utilisateur de voir Disponible → Occupé
+  // → Disponible en temps réel pendant une action, sans rafraîchir la page.
+  useEffect(() => {
+    if (!id) return;
+    const apiBase = api.defaults.baseURL || 'http://127.0.0.1:8000';
+    const wsUrl = apiBase.replace(/^http/, 'ws') + '/ws/statuts';
+    let ws;
+    let retryTimer;
+    let closed = false;
+
+    const connect = () => {
+      if (closed) return;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onclose = () => {
+          if (!closed) retryTimer = setTimeout(connect, 3000);
+        };
+        ws.onerror = () => {
+          try { ws.close(); } catch { /* noop */ }
+        };
+        ws.onmessage = (evt) => {
+          try {
+            const data = JSON.parse(evt.data);
+            if (data.event === 'subscribed') return;
+            if (String(data.id_objet) === String(id)) loadData(false);
+          } catch { /* ignore */ }
+        };
+      } catch {
+        retryTimer = setTimeout(connect, 3000);
+      }
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      clearTimeout(retryTimer);
+      if (ws) {
+        ws.onclose = null;
+        try { ws.close(); } catch { /* noop */ }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
   // Reservation logic removed
   if (loading) {
     return (
@@ -172,17 +227,7 @@ const Equipment = () => {
     <main className="page-pad equipment-page">
       <div className="container">
         {feedback.text && (
-          <div
-            style={{
-              padding: '12px 16px',
-              borderRadius: '8px',
-              marginBottom: '14px',
-              fontWeight: 'bold',
-              background: feedback.type === 'success' ? '#dcfce7' : '#fee2e2',
-              color: feedback.type === 'success' ? '#166534' : '#991b1b',
-              border: `1px solid ${feedback.type === 'success' ? '#86efac' : '#fecaca'}`,
-            }}
-          >
+          <div className={`equip-feedback ${feedback.type === 'success' ? 'is-success' : 'is-error'}`}>
             {feedback.text}
           </div>
         )}
@@ -203,18 +248,7 @@ const Equipment = () => {
                 type="button"
                 onClick={() => navigate(`/carte?etage=${equipment.localisation.floor}&objet=${id}`)}
                 title="Localiser sur la carte"
-                style={{
-                  background: '#ecfeff',
-                  color: '#0369a1',
-                  border: '1px solid #bae6fd',
-                  padding: '10px 16px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontWeight: 'bold',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
+                className="equip-action equip-action-info"
               >
                 <i className="fa-solid fa-location-dot"></i>
                 Voir sur la carte
@@ -226,18 +260,7 @@ const Equipment = () => {
                   type="button"
                   onClick={() => setReportOpen(true)}
                   title="Signaler une panne"
-                  style={{
-                    background: '#fee2e2',
-                    color: '#b91c1c',
-                    border: '1px solid #fecaca',
-                    padding: '10px 16px',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontWeight: 'bold',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
+                  className="equip-action equip-action-warning"
                 >
                   <i className="fa-solid fa-triangle-exclamation"></i>
                   Signaler une panne
@@ -262,7 +285,7 @@ const Equipment = () => {
               <>
                 <button
                   onClick={() => navigate(`/admin/equipment/${id}/edit`)}
-                  style={{ background: '#3b82f6', color: 'white', border: 'none', padding: '10px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}
+                  className="equip-action equip-action-primary"
                 >
                   <i className="fa-solid fa-pen"></i> Modifier
                 </button>
@@ -274,11 +297,13 @@ const Equipment = () => {
                         alert("Équipement supprimé");
                         navigate(-1);
                       } catch (err) {
-                        alert("Erreur lors de la suppression.");
+                        const detail = err?.response?.data?.detail || err?.message || 'Erreur inconnue';
+                        alert(`Erreur lors de la suppression (HTTP ${err?.response?.status || '?'}) :\n${detail}`);
+                        console.error('DELETE /objets failed:', err);
                       }
                     }
                   }}
-                  style={{ background: '#ef4444', color: 'white', border: 'none', padding: '10px 16px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}
+                  className="equip-action equip-action-danger"
                 >
                   <i className="fa-solid fa-trash"></i> Supprimer
                 </button>
@@ -292,7 +317,7 @@ const Equipment = () => {
           <div style={{ flexShrink: 0, width: '180px', height: '180px', backgroundColor: 'var(--surface-2)', borderRadius: '14px', border: '1px solid var(--border)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {equipment.url_photo ? (
               <img
-                src={`http://127.0.0.1:8000${equipment.url_photo}`}
+                src={`${api.defaults.baseURL}${equipment.url_photo}`}
                 alt={equipment.name}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
@@ -309,18 +334,22 @@ const Equipment = () => {
               </div>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className={`badge ${statusClass}`}>{translateData('status', equipment.status)}</span>
-                {equipment.supports_wol && (
+                {/* Badge d'alimentation WoL : affiché uniquement quand on connaît
+                    réellement l'état (on / sleep). On masque le cas "unknown" :
+                    SmartFind ne sonde pas l'alimentation, donc tant qu'aucun
+                    /wake n'a tourné, ce badge est juste du bruit. */}
+                {equipment.supports_wol && (equipment.power_state === 'on' || equipment.power_state === 'sleep') && (
                   <span
                     className="badge"
                     style={{
-                      background: equipment.power_state === 'on' ? '#dcfce7' : equipment.power_state === 'sleep' ? '#e0e7ff' : '#f1f5f9',
-                      color: equipment.power_state === 'on' ? '#166534' : equipment.power_state === 'sleep' ? '#3730a3' : '#475569',
-                      border: `1px solid ${equipment.power_state === 'on' ? '#86efac' : equipment.power_state === 'sleep' ? '#a5b4fc' : '#cbd5e1'}`,
+                      background: equipment.power_state === 'on' ? '#dcfce7' : '#e0e7ff',
+                      color: equipment.power_state === 'on' ? '#166534' : '#3730a3',
+                      border: `1px solid ${equipment.power_state === 'on' ? '#86efac' : '#a5b4fc'}`,
                     }}
                     title="État d'alimentation (WoL)"
                   >
-                    <i className={`fa-solid ${equipment.power_state === 'on' ? 'fa-bolt' : equipment.power_state === 'sleep' ? 'fa-moon' : 'fa-circle-question'}`} style={{ marginRight: 6 }} />
-                    {equipment.power_state === 'on' ? 'Allumé' : equipment.power_state === 'sleep' ? 'En veille' : 'État inconnu'}
+                    <i className={`fa-solid ${equipment.power_state === 'on' ? 'fa-bolt' : 'fa-moon'}`} style={{ marginRight: 6 }} />
+                    {equipment.power_state === 'on' ? 'Allumé' : 'En veille'}
                   </span>
                 )}
               </div>
@@ -331,10 +360,7 @@ const Equipment = () => {
                 <i className="fa-solid fa-location-dot" style={{ color: 'var(--primary)', width: '16px', textAlign: 'center' }} />
                 <span>{locationText}</span>
               </div>
-              <div className="equip-meta-line" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-soft)', fontSize: '0.95rem' }}>
-                <i className="fa-regular fa-compass" style={{ color: 'var(--primary)', width: '16px', textAlign: 'center' }} />
-                <span>{formatDistance(equipment.distance_m, t, locale)}</span>
-              </div>
+              {/* Distance volontairement masquée côté UI (toujours calculée + utilisée pour le ranking côté backend). */}
               {isAdmin && (
                 <>
                   <div className="equip-meta-line" style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-soft)', fontSize: '0.95rem' }}>
@@ -376,38 +402,13 @@ const Equipment = () => {
           </article>
 
           {isInteractiveType(equipment.type) && isAvailableStatus(equipment.status) && (
-            <article
-              className="card equip-block"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '12px',
-                textAlign: 'center',
-                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-                border: '1px solid #bfdbfe',
-              }}
-            >
-              <h3 style={{ margin: 0 }}>Actionner l'équipement</h3>
+            <article className="card equip-block equip-action-card">
+              <h3 className="equip-action-card-title">Actionner l'équipement</h3>
               <button
                 type="button"
                 onClick={() => setActionModalOpen(true)}
                 title="Exécuter une action sur cet équipement"
-                style={{
-                  background: '#2563eb',
-                  color: 'white',
-                  border: 'none',
-                  padding: '14px 28px',
-                  borderRadius: '10px',
-                  cursor: 'pointer',
-                  fontWeight: 700,
-                  fontSize: '1.05rem',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  boxShadow: '0 6px 16px rgba(37, 99, 235, 0.35)',
-                }}
+                className="equip-action-cta"
               >
                 <i className="fa-solid fa-bolt"></i>
                 Action

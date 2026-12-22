@@ -1,8 +1,11 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import ChatbotWidget from './components/ChatbotWidget';
+import LocationOnboardingBanner from './components/LocationOnboardingBanner';
+import { StatusProvider } from './contexts/StatusContext';
 
 // Import des pages
+import Welcome from './pages/Welcome';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import VerifyEmail from './pages/VerifyEmail';
@@ -20,29 +23,36 @@ import Carte from './pages/Carte';
 import EditEquipment from './pages/EditEquipment';
 
 // --- LE GARDIEN (PrivateRoute) ---
-// Ce composant vérifie si l'utilisateur est connecté.
-// Si OUI : il affiche la page demandée (children).
-// Si NON : il redirige vers /login.
+// Vérifie si l'utilisateur est connecté.
+// - OUI : il affiche la page demandée (children).
+// - NON : il redirige vers /welcome (landing) plutôt que /login direct,
+//   pour laisser une introduction au produit avant la demande de credentials.
 const PrivateRoute = ({ children }) => {
   const token = localStorage.getItem('access_token');
 
-  // Si pas de token, on redirige vers Login
   if (!token) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/welcome" replace />;
   }
 
-  // Sinon, on affiche la page protégée
   return children;
 };
 
 function App() {
   return (
     <BrowserRouter>
+      <StatusProvider>
       {/* La Navbar gère elle-même son affichage (cachée si pas de token) */}
       <Navbar />
 
+      {/* Onboarding : tant que l'utilisateur connecté n'a pas configuré
+          sa position sur la carte, on affiche une bannière sticky avec
+          un CTA vers /carte. S'auto-cache sur les écrans publics, sur
+          /carte, et sur les pages admin. */}
+      <LocationOnboardingBanner />
+
       <Routes>
         {/* --- ROUTES PUBLIQUES (Accessibles sans connexion) --- */}
+        <Route path="/welcome" element={<Welcome />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
@@ -94,9 +104,25 @@ function App() {
         <Route path="/admin/add" element={
           <PrivateRoute><Admin /></PrivateRoute>
         } />
+        <Route path="/admin/users" element={
+          <PrivateRoute><Admin /></PrivateRoute>
+        } />
+        <Route path="/admin/equipments" element={
+          <PrivateRoute><Admin /></PrivateRoute>
+        } />
 
         <Route path="/admin/inventory" element={
           <PrivateRoute><Inventory /></PrivateRoute>
+        } />
+
+        {/* Nœuds Edge — passe par le shell Admin pour afficher la sidebar
+            commune (Tableau de bord / Utilisateurs / Équipements / Nœuds). */}
+        <Route path="/admin/nodes" element={
+          <PrivateRoute><Admin /></PrivateRoute>
+        } />
+
+        <Route path="/admin/floor-attribution" element={
+          <PrivateRoute><Admin /></PrivateRoute>
         } />
 
         <Route path="/admin/equipment/:id/edit" element={
@@ -110,6 +136,7 @@ function App() {
 
       {/* Chatbot d'assistance — s'auto-cache sur /login, /signup, etc. */}
       <ChatbotWidget />
+      </StatusProvider>
     </BrowserRouter>
   );
 }

@@ -145,7 +145,7 @@ const Favorites = () => {
                   <div className="favorites-card-media">
                     {fav.url_photo ? (
                       <img
-                        src={`http://127.0.0.1:8000${fav.url_photo}`}
+                        src={`${api.defaults.baseURL}${fav.url_photo}`}
                         alt={fav.nom_model}
                       />
                     ) : (

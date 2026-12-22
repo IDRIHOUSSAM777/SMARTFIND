@@ -29,6 +29,9 @@ const Categories = () => {
     if (n.includes('ecran') || n.includes('screen')) return 'fa-display';
     if (n.includes('reseau') || n.includes('network') || n.includes('wifi')) return 'fa-wifi';
     if (n.includes('acces') || n.includes('access') || n.includes('controle')) return 'fa-door-open';
+    if (n.includes('lampe') || n.includes('lamp') || n.includes('ampoule') || n.includes('light')) return 'fa-lightbulb';
+    if (n.includes('camera') || n.includes('caméra')) return 'fa-camera';
+    if (n.includes('visio') || n.includes('meet')) return 'fa-users';
     return 'fa-cube';
   };
 
@@ -58,7 +61,7 @@ const Categories = () => {
                 <article
                   key={`${cat.nom}-${i}`}
                   className="catalog-card card"
-                  onClick={() => navigate(`/search?type=${encodeURIComponent(cat.nom)}`)}
+                  onClick={() => navigate(`/search?category=${encodeURIComponent(cat.nom)}`)}
                 >
                   <div className="catalog-ico"><i className={`fa-solid ${getIcon(cat.nom)}`} /></div>
                   <h3 className="catalog-name">{translateData('type', cat.nom)}</h3>

@@ -108,66 +108,44 @@ const History = () => {
             {history.length === 0 && <div className="history-empty">{t('history.noSearchHistory')}</div>}
 
             {pagedHistory.map((h, i) => {
-              const isSelected = selectedId === h.id_historique;
               return (
                 <article
                   key={h.id_historique ?? `${h.date_his}-${i}`}
                   className="history-search-simple"
-                  style={{ position: 'relative' }}
-                  onClick={() => setSelectedId(isSelected ? null : h.id_historique)}
+                  style={{ position: 'relative', cursor: 'pointer' }}
+                  onClick={() => navigate(`/search?q=${encodeURIComponent(h.requete_search)}`)}
                 >
-                  <span className="history-query-text">{h.requete_search}</span>
-                  <span className="history-search-time" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <span><i className="fa-regular fa-clock" /> {formatRelativeTime(h.date_his, t, locale)}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/search?q=${encodeURIComponent(h.requete_search)}`);
-                      }}
-                      title={t('history.searchAgain') || 'Relancer la recherche'}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        color: 'var(--primary)',
-                        cursor: 'pointer',
-                        fontSize: '14px',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                      }}
-                    >
-                      <i className="fa-solid fa-arrow-right"></i>
-                    </button>
+                  <span className="history-query-text" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <i className="fa-solid fa-magnifying-glass" style={{ opacity: 0.5 }} />
+                    {h.requete_search}
                   </span>
-                  {isSelected && (
+
+                  <span className="history-search-time" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                    <span><i className="fa-regular fa-clock" /> {formatRelativeTime(h.date_his, t, locale)}</span>
                     <button
                       type="button"
                       onClick={(e) => deleteEntry(h.id_historique, e)}
                       title={t('common.delete') || 'Supprimer'}
                       style={{
-                        position: 'absolute',
-                        top: '-10px',
-                        right: '-10px',
-                        width: '28px',
-                        height: '28px',
+                        background: '#fee2e2',
+                        color: '#dc2626',
+                        border: 'none',
+                        width: '32px',
+                        height: '32px',
                         borderRadius: '50%',
-                        background: '#dc2626',
-                        color: 'white',
-                        border: '2px solid white',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        boxShadow: '0 4px 10px rgba(220, 38, 38, 0.4)',
-                        fontSize: '12px',
-                        fontWeight: 'bold',
-                        animation: 'fadeIn 0.18s ease-out',
-                        zIndex: 2,
+                        transition: 'transform 0.2s',
+                        boxShadow: '0 2px 5px rgba(220, 38, 38, 0.2)'
                       }}
+                      onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.1)'}
+                      onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
                     >
-                      <i className="fa-solid fa-xmark"></i>
+                      <i className="fa-solid fa-trash-can"></i>
                     </button>
-                  )}
+                  </span>
                 </article>
               );
             })}
