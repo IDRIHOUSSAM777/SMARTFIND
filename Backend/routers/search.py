@@ -8,6 +8,7 @@ from typing import List, Optional
 from data import models
 from data import schemas
 import auth
+from security.redaction import public_objet
 from data.database import get_db
 from search.search_engine import engine as search_engine
 from search.nlp_service import normalize_text
@@ -87,7 +88,8 @@ def search_global(
         try:
             cached_result = redis_client.get(cache_key)
             if cached_result:
-                return json.loads(cached_result)
+                cached = json.loads(cached_result)
+                return cached if is_admin else [public_objet(o) for o in cached]
         except Exception as e:
             logger.error(f"⚠️ Redis GET error in search_global: {e}")
             pass
@@ -111,6 +113,10 @@ def search_global(
         # Force visibility for users
         allowed_statuses=None if is_admin else ["Disponible", "Occupé"]
     )
+
+    # MAC / IP réservées à l'admin (identité des webhooks IoT et cible des actions).
+    if not is_admin:
+        results = [public_objet(o) for o in results]
 
     if redis_client and cache_key:
         try:

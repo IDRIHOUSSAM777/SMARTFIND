@@ -103,6 +103,16 @@ async def get_current_user_optional(
     user = db.query(models.Utilisateur).filter(models.Utilisateur.email == email).first()
     return user
 
+ADMIN_EMAIL = "admin@smartfind.com"
+
+
+def is_admin(user) -> bool:
+    """True for the built-in admin account (synthetic user id 0)."""
+    if not user:
+        return False
+    return getattr(user, "email", None) == ADMIN_EMAIL or getattr(user, "id_utilisateur", None) == 0
+
+
 def get_current_admin(current_user: models.Utilisateur = Depends(get_current_user)):
     if current_user.email != "admin@smartfind.com":
         raise HTTPException(status_code=403, detail="Privilèges Administrateur requis")
