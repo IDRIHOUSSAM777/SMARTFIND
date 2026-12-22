@@ -178,8 +178,9 @@ def get_objet(
         id_salle=objet.id_salle,
         
         status=objet.statut,
-        mac_adresse=objet.mac_adresse,
-        ip_adress=objet.ip_adress,
+        # MAC / IP visibles uniquement par l'admin.
+        mac_adresse=objet.mac_adresse if auth.is_admin(current_user) else None,
+        ip_adress=objet.ip_adress if auth.is_admin(current_user) else None,
         localisation=localisation,
         distance_m=actual_distance,
         description=objet.description,

@@ -12,6 +12,7 @@ from data.redis_client import clear_search_cache, publish_status_change, publish
 from data.alert_service import raise_or_rearm_alert, auto_resolve_alerts_for_object
 from data.usage_service import record_usage_event
 from security import anomaly_detection as sec
+from security.device_auth import verify_device_token
 
 # TTL (en secondes) appliqué à chaque clé Redis "heartbeat:{mac}" : si aucun
 # heartbeat n'est reçu pendant cette fenêtre, la clé expire et le watcher de
@@ -71,7 +72,7 @@ def _raise_security_alert(
             except Exception:
                 pass
 
-@router.post("/iot/heartbeat")
+@router.post("/iot/heartbeat", dependencies=[Depends(verify_device_token)])
 def receive_heartbeat(
     heartbeat: schemas.HeartbeatSchema, 
     request: Request, 
@@ -178,7 +179,7 @@ def receive_heartbeat(
 # Plus léger que /iot/heartbeat : la passerelle IoT envoie uniquement les
 # transitions de statut, sans toucher à last_heartbeat / IP.
 # ----------------------------------------------------------------------------
-@router.post("/iot/status", tags=["IoT Webhook"])
+@router.post("/iot/status", tags=["IoT Webhook"], dependencies=[Depends(verify_device_token)])
 def receive_status_webhook(
     payload: dict = Body(...),
     db: Session = Depends(get_db),
@@ -271,7 +272,9 @@ def get_thing_description(objet_id: int, db: Session = Depends(get_db)):
 
     td = {
         "@context": "https://www.w3.org/2019/wot/td/v1",
-        "id": f"urn:dev:mac:{objet.mac_adresse}" if objet.mac_adresse else f"urn:dev:id:{objet.id_objet}",
+        # Identifiant stable sans adresse MAC : ce TD est public, et la MAC
+        # sert d'identité aux webhooks IoT.
+        "id": f"urn:dev:id:{objet.id_objet}",
         "title": f"{objet.nom_marque} {objet.nom_model}".strip(),
         "description": objet.description or f"Objet connecté de type {objet.type_objet} sur SmartFind",
         "securityDefinitions": {

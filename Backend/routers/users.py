@@ -15,6 +15,7 @@ from data.rate_limit import limiter
 from data.redis_client import redis_client, publish_user_event
 from slowapi.util import get_remote_address
 import auth
+from security.redaction import public_objet
 from data.database import get_db
 
 import hashlib
@@ -1039,6 +1040,8 @@ def get_recommendations(
     )
     order = {oid: idx for idx, oid in enumerate(top_ids)}
     objets.sort(key=lambda o: order.get(o.id_objet, 999))
+    if not auth.is_admin(current_user):
+        return [public_objet(o) for o in objets]
     return objets
 
 # --- ADMIN USER MANAGEMENT ---
